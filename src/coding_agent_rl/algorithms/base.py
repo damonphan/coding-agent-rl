@@ -27,5 +27,4 @@ def build_algorithm(policy, cfg) -> Algorithm:
     from .grpo import GRPO
     if cfg.kind == "grpo":
         return GRPO(policy, cfg)
-    # TODO: REINFORCE w/ baseline, PPO (needs value head), RLOO, DPO-from-rollouts.
     raise ValueError(f"unknown algorithm: {cfg.kind}")

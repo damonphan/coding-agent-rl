@@ -12,15 +12,23 @@ Message = dict[str, str]  # {"role": ..., "content": ...}
 class Policy(ABC):
     """The LLM being trained."""
 
+    trainable: bool = False
+    temperature_override: float | None = None
+
     @abstractmethod
     def generate(self, conversations: list[list[Message]]) -> list[str]:
         """Sample one completion per conversation."""
 
-    def logprobs(self, conversations: list[list[Message]], completions: list[str]) -> Any:
-        """Per-token log-probs of `completions` (needed for policy-gradient losses)."""
+    def token_logprobs(self, conversations: list[list[Message]], completions: list[str],
+                       reference: bool = False) -> tuple[Any, Any]:
+        """Log-probs of each completion token given its conversation.
+
+        Returns (logprobs, mask), both [batch, max_completion_len], right-padded.
+        With reference=True, uses the frozen starting model (for the KL penalty).
+        """
         raise NotImplementedError
 
-    def parameters(self):
+    def parameters(self) -> list:
         """Trainable parameters, handed to the optimizer."""
         return []
 

@@ -1,30 +1,103 @@
-"""Group Relative Policy Optimization: advantage = reward normalized within each
-problem's group of samples, so no value network is needed."""
+"""Group Relative Policy Optimization.
+
+Advantage = reward normalized within each problem's group of samples (no value
+network). Loss = PPO-style clipped surrogate on completion tokens, optionally plus
+a KL penalty to the starting model.
+"""
 from __future__ import annotations
 
+import math
 import statistics
 
 from .base import Algorithm
 
 
+def grpo_loss(new_lp, old_lp, ref_lp, adv, mask, clip_eps: float, kl_coef: float):
+    """All tensors [B, T] except adv [B]. Returns (scalar loss, stats dict)."""
+    import torch
+
+    ratio = torch.exp(new_lp - old_lp)
+    a = adv.unsqueeze(1)
+    pg = -torch.minimum(ratio * a, ratio.clamp(1 - clip_eps, 1 + clip_eps) * a)
+    if ref_lp is not None and kl_coef > 0:
+        d = ref_lp - new_lp
+        kl = torch.exp(d) - d - 1          # k3 estimator, always >= 0
+    else:
+        kl = torch.zeros_like(new_lp)
+    per_tok = pg + kl_coef * kl
+    denom = mask.sum(1).clamp(min=1)
+    loss = ((per_tok * mask).sum(1) / denom).mean()
+    with torch.no_grad():
+        clipped = ((ratio - 1).abs() > clip_eps).float()
+        stats = {
+            "kl": ((kl * mask).sum() / mask.sum()).item(),
+            "clip_frac": ((clipped * mask).sum() / mask.sum()).item(),
+        }
+    return loss, stats
+
+
 class GRPO(Algorithm):
+    def __init__(self, policy, cfg):
+        super().__init__(policy, cfg)
+        self.opt = None
+        if policy.trainable:
+            import torch
+            self.opt = torch.optim.AdamW(policy.parameters(), lr=cfg.lr, weight_decay=0.0)
+
     def compute_advantages(self, groups) -> None:
         for group in groups:
             rewards = [t.reward for t in group]
-            mean = statistics.fmean(rewards)
-            std = statistics.pstdev(rewards)
+            mean, std = statistics.fmean(rewards), statistics.pstdev(rewards)
             for t in group:
-                t.advantage = (t.reward - mean) / (std + 1e-6)
+                t.advantage = (t.reward - mean) / (std + 1e-6) if std > 0 else 0.0
 
     def update(self, groups) -> dict[str, float]:
         self.compute_advantages(groups)
         trajs = [t for g in groups for t in g]
-        # TODO (needs torch + a real policy):
-        #   1. Build (messages, assistant completions) pairs; mask out prompt/feedback tokens.
-        #   2. new_lp = policy.logprobs(...); old_lp from rollout time; ref_lp from frozen ref model.
-        #   3. ratio = exp(new_lp - old_lp); loss = -min(ratio*A, clip(ratio)*A) + kl_coef*KL(new||ref)
-        #   4. backward, clip grads, optimizer.step().
-        return {
-            "loss": float("nan"),
+        metrics = {
             "mean_abs_advantage": statistics.fmean(abs(t.advantage) for t in trajs),
+            "frac_groups_with_signal": statistics.fmean(
+                any(t.advantage != 0 for t in g) for g in groups),
         }
+        # Groups where every sample scored the same carry no signal: skip them.
+        samples = [(ctx, comp, t.advantage) for t in trajs if t.advantage != 0
+                   for ctx, comp in t.training_pairs()]
+        metrics["train_sequences"] = len(samples)
+        if not self.policy.trainable or not samples:
+            metrics["loss"] = math.nan
+            return metrics
+
+        import torch
+        mb = self.cfg.micro_batch_size
+        chunks = [samples[i:i + mb] for i in range(0, len(samples), mb)]
+
+        def lp(chunk, **kw):
+            return self.policy.token_logprobs([c[0] for c in chunk], [c[1] for c in chunk], **kw)
+
+        # Rollout-time log-probs ("old") are only needed when we take >1 step per batch.
+        old = None
+        if self.cfg.ppo_epochs > 1:
+            with torch.no_grad():
+                old = [lp(c)[0].detach() for c in chunks]
+
+        totals = {"loss": 0.0, "kl": 0.0, "clip_frac": 0.0, "grad_norm": 0.0}
+        for _ in range(self.cfg.ppo_epochs):
+            self.opt.zero_grad(set_to_none=True)
+            for j, chunk in enumerate(chunks):
+                ref = lp(chunk, reference=True)[0] if self.cfg.kl_coef > 0 else None
+                new, mask = lp(chunk)
+                o = old[j] if old is not None else new.detach()
+                adv = torch.tensor([c[2] for c in chunk], device=new.device, dtype=new.dtype)
+                loss, st = grpo_loss(new, o, ref, adv, mask, self.cfg.clip_eps, self.cfg.kl_coef)
+                w = len(chunk) / len(samples)
+                (loss * w).backward()
+                totals["loss"] += loss.item() * w / self.cfg.ppo_epochs
+                totals["kl"] += st["kl"] * w / self.cfg.ppo_epochs
+                totals["clip_frac"] += st["clip_frac"] * w / self.cfg.ppo_epochs
+            gn = torch.nn.utils.clip_grad_norm_(self.policy.parameters(), self.cfg.max_grad_norm)
+            totals["grad_norm"] += gn.item() / self.cfg.ppo_epochs
+            self.opt.step()
+        self.opt.zero_grad(set_to_none=True)
+        if torch.backends.mps.is_available():
+            torch.mps.empty_cache()  # MPS hoards freed blocks; give them back before generation
+        return metrics | totals

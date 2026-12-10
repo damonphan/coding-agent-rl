@@ -10,12 +10,13 @@ from ..tasks import Problem
 
 SYSTEM_PROMPT = (
     "You are an expert Python programmer. Reply with a single ```python code block "
-    "containing the complete solution."
+    "containing the complete solution, including any imports. Do not include tests or example usage."
 )
 
 
 @dataclass
 class Turn:
+    prompt_len: int          # number of messages the model saw when producing this turn
     completion: str
     code: str
     result: ExecutionResult
@@ -27,7 +28,7 @@ class Trajectory:
     messages: list[Message] = field(default_factory=list)
     turns: list[Turn] = field(default_factory=list)
     reward: float = 0.0
-    advantage: float = 0.0  # filled in by the algorithm
+    advantage: float = 0.0   # filled in by the algorithm
 
     @property
     def final_result(self) -> ExecutionResult | None:
@@ -38,10 +39,23 @@ class Trajectory:
         r = self.final_result
         return r is not None and r.total > 0 and r.passed == r.total
 
+    @property
+    def solved_first_try(self) -> bool:
+        r = self.turns[0].result if self.turns else None
+        return r is not None and r.total > 0 and r.passed == r.total
+
+    def training_pairs(self) -> list[tuple[list[Message], str]]:
+        """(context, completion) for every model turn: what the policy saw and what it said."""
+        return [(self.messages[:t.prompt_len], t.completion) for t in self.turns]
+
 
 def extract_code(text: str) -> str:
-    m = re.findall(r"```(?:python)?\n(.*?)```", text, re.DOTALL)
-    return m[-1] if m else text
+    m = re.findall(r"```(?:python|py)?[^\n]*\n(.*?)```", text, re.DOTALL)
+    if m:
+        return m[-1]
+    # Unterminated block (e.g. hit max tokens): take everything after the opening fence.
+    m = re.search(r"```(?:python|py)?[^\n]*\n(.*)", text, re.DOTALL)
+    return m.group(1) if m else text
 
 
 def initial_messages(problem: Problem, mode: str) -> list[Message]:
@@ -58,8 +72,8 @@ def initial_messages(problem: Problem, mode: str) -> list[Message]:
 
 
 class CodingEnv:
-    """Holds the per-episode state for one problem. Stepped by the rollout collector,
-    which batches `generate` calls across many envs."""
+    """Per-episode state for one problem. Stepped by the rollout collector, which
+    batches `generate` calls across many envs."""
 
     def __init__(self, problem: Problem, sandbox: Sandbox, mode: str = "write", max_turns: int = 3):
         self.sandbox = sandbox
@@ -73,7 +87,7 @@ class CodingEnv:
     def step(self, completion: str) -> None:
         code = extract_code(completion)
         result = self.sandbox.run(code, self.traj.problem.tests)
-        self.traj.turns.append(Turn(completion, code, result))
+        self.traj.turns.append(Turn(len(self.traj.messages), completion, code, result))
         self.traj.messages.append({"role": "assistant", "content": completion})
         if not self.done:
             self.traj.messages.append({
