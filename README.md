@@ -263,3 +263,7 @@ launch configurations and tasks for training, evaluation, tests and the dashboar
   contamination.
 - Debug and repair datasets with injected bugs, and per-turn credit assignment.
 - Container-based sandbox and vLLM-backed generation for larger models.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
