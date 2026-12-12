@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coding agent RL experiments</title>
+<meta name="claude:search" content="A local experiment dashboard for reinforcement-learning runs that train a language model to write and repair code. It compares runs with interactive evaluation and reward curves, baseline comparisons, checkpoints, hyperparameters and throughput, and includes a browser of logged episodes. Minimal white research layout, similar to TensorBoard or a Weights and Biases report.">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#111315);--ink:light-dark(#16181d,#e8eaed);--muted:light-dark(#5f6670,#9aa1ab);
+--line:light-dark(#e6e8eb,#2a2e33);--soft:light-dark(#f6f7f8,#1a1d21);--accent:light-dark(#1f5fbf,#7aa7ff);
+--pos:light-dark(#1b7f4b,#5cc98f);--neg:light-dark(#b3261e,#f28b82);--code:light-dark(#f6f7f8,#0b0c0e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:0 auto;padding:0 max(3vw,16px) 64px}
+h1{font-size:clamp(28px,3.4vw,36px);line-height:1.1;margin:36px 0 4px;font-weight:650;letter-spacing:-.01em}
+h2{font-size:19px;margin:44px 0 12px;font-weight:650}
+.sub,.muted{color:var(--muted)}
+.sub{margin:0 0 20px}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);display:flex;gap:4px 18px;flex-wrap:wrap;padding:10px max(3vw,16px);font-size:14px}
+nav a{color:var(--muted);text-decoration:none}nav a:hover{color:var(--ink)}
+.runs{display:flex;flex-wrap:wrap;gap:8px}
+.run{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 14px;border:1px solid var(--line);border-radius:8px;cursor:pointer;user-select:none;font-size:14px}
+.run input{width:16px;height:16px;margin:0;accent-color:var(--accent)}
+.sw{width:12px;height:12px;border-radius:3px;flex:none}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th{font-weight:500;color:var(--muted);text-align:left;border-bottom:1px solid var(--line);padding:8px 12px 8px 0;white-space:nowrap}
+td{border-bottom:1px solid var(--line);padding:8px 12px 8px 0;vertical-align:top}
+td.n,th.n{text-align:right}
+.pos{color:var(--pos)}.neg{color:var(--neg)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 28px}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card h3{font-size:15px;font-weight:600;margin:0}
+.card p{margin:2px 0 0;font-size:13px;color:var(--muted)}
+.plot{height:300px}
+.tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin:0 0 16px;font-size:14px}
+input[type=range]{width:160px;accent-color:var(--accent)}
+label{display:inline-flex;align-items:center;gap:8px}
+select,input[type=search],button{font:inherit;font-size:15px;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;min-height:40px;padding:0 12px}
+button{cursor:pointer}button[aria-pressed=true]{border-color:var(--ink);background:var(--soft)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.diff td{font-weight:600}
+.vgrid{display:grid;grid-template-columns:minmax(0,290px) minmax(0,1fr);gap:20px}
+@media(max-width:860px){.vgrid{grid-template-columns:minmax(0,1fr)}}
+#list{max-height:620px;overflow-y:auto;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:8px}
+@media(max-width:860px){#list{max-height:260px}}
+.ep{flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;text-align:left;width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:8px 12px;background:none;min-height:44px}
+.ep[aria-current=true]{background:var(--soft);box-shadow:inset 3px 0 0 var(--accent)}
+.ep small{color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ep b{grid-row:1/3;grid-column:2;align-self:center;font-weight:600}
+.tag{font-size:12px;color:var(--muted);margin-left:6px}
+.tag.first{color:var(--pos)}.tag.fixed{color:var(--accent)}
+#detail{border:1px solid var(--line);border-radius:8px;padding:clamp(14px,2vw,24px)}
+.prompt{white-space:pre-wrap;background:var(--soft);padding:12px 14px;border-radius:6px;margin:12px 0}
+pre{overflow-x:auto;background:var(--code);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin:6px 0 0;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+.turn{margin-top:18px}.turn h4{margin:0;font-size:14px;font-weight:600}
+.res{margin:6px 0;font-size:14px}
+summary{cursor:pointer;color:var(--muted);font-size:14px}
+.note{font-size:13px;color:var(--muted);margin-top:10px}
+.empty{color:var(--muted);padding:24px 0}
+</style>
+</head>
+<body>
+<nav class="scroll"><a href="#summary">Summary</a><a href="#curves">Curves</a><a href="#baseline">Baseline</a><a href="#checkpoints">Checkpoints</a><a href="#config">Hyperparameters</a><a href="#episodes">Episodes</a></nav>
+<main>
+  <h1>Experiments</h1>
+  <p class="sub" id="sub">Loading…</p>
+  <div class="runs" id="runs" aria-label="Runs to show"></div>
+
+  <h2 id="summary">Summary</h2>
+  <div class="scroll"><table id="sumtable"></table></div>
+  <p class="note">Eval subset: the first <i>eval_size</i> held-out problems, measured during training. Full eval: every held-out problem, from <code>car eval</code>; p is an exact McNemar test between the base and trained model on those problems (one training run, so it does not capture seed-to-seed variance).</p>
+
+  <h2 id="curves">Curves</h2>
+  <div class="tools">
+    <label for="smooth">Smoothing <input type="range" id="smooth" min="0" max="0.99" step="0.01" value="0.9"> <span id="smoothv">0.90</span></label>
+    <label><input type="checkbox" id="raw" checked> Show raw values</label>
+    <span class="muted">Camera icon on a chart downloads an SVG.</span>
+  </div>
+  <div class="grid">
+    <div class="card"><h3>Held-out solve rate</h3><p>Greedy, eval subset. Solid: within max turns. Dashed: first try.</p><div class="plot" id="p-eval"></div></div>
+    <div class="card"><h3>Training reward</h3><p>Mean test pass rate of sampled episodes (EMA smoothed).</p><div class="plot" id="p-reward"></div></div>
+    <div class="card"><h3>Training solve rate</h3><p>Solid: within max turns. Dashed: first try.</p><div class="plot" id="p-solve"></div></div>
+    <div class="card"><h3>Groups with learning signal</h3><p>Share of problems whose samples got different rewards.</p><div class="plot" id="p-signal"></div></div>
+    <div class="card"><h3>Gradient norm</h3><p>Before clipping. Skipped updates are gaps.</p><div class="plot" id="p-grad"></div></div>
+    <div class="card"><h3>Time per step</h3><p>Solid: rollout. Dashed: optimization.</p><div class="plot" id="p-time"></div></div>
+  </div>
+
+  <h2 id="baseline">Baseline comparison</h2>
+  <div id="basewrap"><div class="plot" id="p-base" style="height:320px"></div></div>
+
+  <h2 id="checkpoints">Checkpoints</h2>
+  <div class="scroll"><table id="cktable"></table></div>
+
+  <h2 id="config">Hyperparameters</h2>
+  <div class="tools"><label><input type="checkbox" id="onlydiff" checked> Only rows that differ between selected runs</label></div>
+  <div class="scroll"><table id="cfgtable"></table></div>
+
+  <h2 id="episodes">Episodes</h2>
+  <div class="tools">
+    <label for="eprun">Run <select id="eprun"></select></label>
+    <button id="f-all" aria-pressed="true">All</button><button id="f-first" aria-pressed="false">Solved first try</button><button id="f-fixed" aria-pressed="false">Fixed on retry</button><button id="f-fail" aria-pressed="false">Failed</button>
+    <input type="search" id="q" placeholder="Search problems" aria-label="Search problems">
+  </div>
+  <div class="vgrid"><div id="list"></div><article id="detail"></article></div>
+</main>
+<script id="data" type="application/json">__DATA__</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/2.35.2/plotly.min.js"></script>
+<script>
+{
+const D = JSON.parse(document.getElementById('data').textContent);
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pct = (x, d = 1) => x == null ? '–' : (x * 100).toFixed(d) + '%';
+const num = (x, d = 2) => x == null ? '–' : Number(x).toFixed(d);
+const COLORS = ['#1f5fbf', '#d1495b', '#2a9d8f', '#e09f3e', '#6c4ab6', '#5c6670', '#c2185b', '#00838f'];
+const runs = D.runs;
+runs.forEach((r, i) => { r.color = COLORS[i % COLORS.length]; r.on = runs.length === 1 || r.evals.length > 1; });
+if (!runs.some(r => r.on)) runs.forEach(r => r.on = true);
+const sel = () => runs.filter(r => r.on);
+const turns = r => r.config?.env?.max_turns ?? '?';
+const P = window.Plotly;
+
+$('sub').textContent = `${runs.length} run${runs.length > 1 ? 's' : ''} in ${D.root} · generated ${D.generated}`;
+$('runs').innerHTML = runs.map((r, i) => `<label class="run"><input type="checkbox" data-i="${i}" ${r.on ? 'checked' : ''}><span class="sw" style="background:${r.color}"></span>${esc(r.name)}</label>`).join('');
+$('runs').addEventListener('change', e => { runs[+e.target.dataset.i].on = e.target.checked; renderAll(); });
+
+// ---------------- summary
+function summary() {
+  const rows = sel().map(r => {
+    const tr = r.train, last = tr[tr.length - 1];
+    const steps = `${last ? last.step : 0}/${r.config.steps ?? '?'}`;
+    const tsum = tr.reduce((s, t) => s + (t.time_step_s || 0), 0);
+    const spstep = tr.length ? tsum / tr.length : null;
+    const e0 = r.evals[0], eN = r.evals[r.evals.length - 1];
+    const sub = e0 && eN && eN !== e0 ? `${pct(e0['eval/solved_within_turns'])} → ${pct(eN['eval/solved_within_turns'])}` : (e0 ? pct(e0['eval/solved_within_turns']) : '–');
+    const subd = e0 && eN && eN !== e0 ? deltaCell(eN['eval/solved_within_turns'] - e0['eval/solved_within_turns']) : '<td></td>';
+    const fe = r.full_evals.find(e => e.checkpoint === 'final') || r.full_evals[r.full_evals.length - 1];
+    const c = fe?.comparison?.solved;
+    const full = c ? `${pct(c.base)} → ${pct(c.new)} <span class="muted">(n=${fe.n})</span>` : (fe ? pct(fe.trained['eval/solved_within_turns']) : '–');
+    const gl = c ? `+${c.gained} / −${c.lost}` : '–';
+    const p = c ? (c.p_value < 1e-3 ? c.p_value.toExponential(1) : c.p_value.toFixed(3)) : '–';
+    return `<tr><td><span class="sw" style="display:inline-block;background:${r.color};margin-right:8px"></span>${esc(r.name)}</td>
+      <td>${esc((r.config.policy?.model_name || r.config.policy?.kind || '').split('/').pop())}</td>
+      <td class="n">${steps}</td><td class="n">${fmtDur(tsum)}</td><td class="n">${spstep == null ? '–' : spstep.toFixed(1) + 's'}</td>
+      <td class="n">${sub}</td>${subd}<td class="n">${full}</td><td class="n">${gl}</td><td class="n">${p}</td></tr>`;
+  });
+  $('sumtable').innerHTML = `<thead><tr><th>Run</th><th>Model</th><th class="n">Steps</th><th class="n">Train time</th><th class="n">s / step</th><th class="n">Eval subset, ≤N turns</th><th class="n">Δ</th><th class="n">Full eval, ≤N turns</th><th class="n">Gained / lost</th><th class="n">p</th></tr></thead><tbody>${rows.join('') || '<tr><td colspan="10" class="empty">No runs selected.</td></tr>'}</tbody>`;
+}
+const deltaCell = d => `<td class="n ${d > 0 ? 'pos' : d < 0 ? 'neg' : ''}">${d > 0 ? '+' : ''}${(d * 100).toFixed(1)} pt</td>`;
+function fmtDur(s) { if (!s) return '–'; const h = Math.floor(s / 3600), m = Math.round(s % 3600 / 60); return h ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`; }
+
+// ---------------- charts
+function ema(vals, a) {
+  let m = 0, k = 0;
+  return vals.map(v => { if (v == null) return null; k++; m = a * m + (1 - a) * v; return a ? m / (1 - a ** k) : v; });
+}
+function theme() {
+  const cs = getComputedStyle(document.body);
+  return {ink: cs.color, muted: cs.getPropertyValue('--muted').trim() || '#666', line: cs.getPropertyValue('--line').trim() || '#ddd'};
+}
+function layout(yfmt, extra = {}) {
+  const t = theme();
+  return {
+    margin: {l: 52, r: 12, t: 8, b: 36}, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
+    font: {family: 'Inter, ui-sans-serif, system-ui, sans-serif', size: 12, color: t.ink},
+    xaxis: {title: {text: 'step', font: {size: 12, color: t.muted}}, gridcolor: t.line, zeroline: false, linecolor: t.line},
+    yaxis: {tickformat: yfmt, gridcolor: t.line, zeroline: false, linecolor: t.line},
+    showlegend: false, hovermode: 'x unified', hoverlabel: {font: {size: 12}}, ...extra,
+  };
+}
+const config = name => ({displaylogo: false, responsive: true, modeBarButtonsToRemove: ['lasso2d', 'select2d', 'autoScale2d'], toImageButtonOptions: {format: 'svg', filename: name, scale: 2}});
+function lines(r, key, a, opts = {}) {
+  const x = r.train.map(t => t.step), y = r.train.map(t => t[key]);
+  const out = [];
+  if ($('raw').checked && opts.raw !== false) out.push({x, y, type: 'scatter', mode: 'lines', line: {color: r.color, width: 1}, opacity: .25, hoverinfo: 'skip', connectgaps: false});
+  out.push({x, y: ema(y, a), type: 'scatter', mode: 'lines', name: `${r.name}${opts.suffix || ''}`, line: {color: r.color, width: 2, dash: opts.dash || 'solid'}, connectgaps: false});
+  return out;
+}
+function plot(id, traces, lay, name) {
+  if (!P) { $(id).innerHTML = '<p class="empty">Charts need plotly.js from cdnjs.cloudflare.com (no network?).</p>'; return; }
+  P.react($(id), traces, lay, config(name));
+}
+function charts() {
+  const a = +$('smooth').value; $('smoothv').textContent = a.toFixed(2);
+  const S = sel();
+  plot('p-eval', S.flatMap(r => [
+    {x: r.evals.map(e => e.step), y: r.evals.map(e => e['eval/solved_within_turns']), name: `${r.name} · ≤${turns(r)} turns`, mode: 'lines+markers', line: {color: r.color, width: 2}, marker: {size: 6}},
+    {x: r.evals.map(e => e.step), y: r.evals.map(e => e['eval/pass@1_first_try']), name: `${r.name} · first try`, mode: 'lines+markers', line: {color: r.color, width: 1.5, dash: 'dash'}, marker: {size: 4}},
+  ]), layout('.0%'), 'heldout_solve_rate');
+  plot('p-reward', S.flatMap(r => lines(r, 'reward_mean', a)), layout('.2f'), 'train_reward');
+  plot('p-solve', S.flatMap(r => [...lines(r, 'solve_rate', a, {suffix: ' · ≤N turns', raw: false}), ...lines(r, 'first_try_solve_rate', a, {suffix: ' · first try', dash: 'dash', raw: false})]), layout('.0%'), 'train_solve_rate');
+  plot('p-signal', S.flatMap(r => lines(r, 'frac_groups_with_signal', a)), layout('.0%'), 'groups_with_signal');
+  plot('p-grad', S.flatMap(r => lines(r, 'grad_norm', a)), layout('.2f'), 'grad_norm');
+  plot('p-time', S.flatMap(r => [...lines(r, 'time_rollout_s', a, {suffix: ' · rollout', raw: false}), ...lines(r, 'time_update_s', a, {suffix: ' · update', dash: 'dash', raw: false})]), layout('', {yaxis: {...layout('').yaxis, ticksuffix: 's'}}), 'time_per_step');
+}
+function baseline() {
+  const S = sel().filter(r => r.full_evals.some(e => e.comparison));
+  if (!S.length) { $('basewrap').innerHTML = '<p class="empty">No full evaluation with a baseline yet. Run <code>car eval --run runs/&lt;name&gt; --baseline</code>.</p>'; return; }
+  if (!$('p-base')) $('basewrap').innerHTML = '<div class="plot" id="p-base" style="height:320px"></div>';
+  const t = theme(), traces = [];
+  const cats = ['first try', 'within max turns'], keys = ['first_try', 'solved'];
+  for (const r of S) {
+    const c = r.full_evals.find(e => e.checkpoint === 'final' && e.comparison) || r.full_evals.find(e => e.comparison);
+    const cmp = c.comparison;
+    traces.push({type: 'bar', name: `${r.name}: base model`, x: cats, y: keys.map(k => cmp[k].base), marker: {color: r.color}, opacity: .3,
+      text: keys.map(k => pct(cmp[k].base)), textposition: 'outside', hovertemplate: '%{y:.1%}<extra>%{fullData.name}</extra>'});
+    traces.push({type: 'bar', name: `${r.name}: ${c.checkpoint}`, x: cats, y: keys.map(k => cmp[k].new), marker: {color: r.color},
+      text: keys.map(k => pct(cmp[k].new)), textposition: 'outside',
+      customdata: keys.map(k => [cmp[k].gained, cmp[k].lost, cmp[k].p_value]),
+      hovertemplate: '%{y:.1%}<br>gained %{customdata[0]}, lost %{customdata[1]}<br>p = %{customdata[2]:.2g}<extra>%{fullData.name}</extra>'});
+  }
+  traces.forEach(tr => { tr.cliponaxis = false; });
+  const top = Math.max(...traces.flatMap(tr => tr.y)) * 1.18;
+  plot('p-base', traces, layout('.0%', {yaxis: {...layout('.0%').yaxis, range: [0, top]}, barmode: 'group', showlegend: true, legend: {orientation: 'h', y: -0.15}, hovermode: 'closest', xaxis: {gridcolor: 'rgba(0,0,0,0)', linecolor: t.line}, margin: {l: 52, r: 12, t: 24, b: 40}}), 'baseline_comparison');
+}
+
+// ---------------- tables
+function checkpoints() {
+  const rows = sel().flatMap(r => r.checkpoints.map(c => {
+    const e = r.evals.find(x => x.step === c.step);
+    const fe = r.full_evals.find(x => x.checkpoint === c.name);
+    return `<tr><td>${esc(r.name)}</td><td><code>${esc(c.name)}</code></td><td class="n">${c.step ?? '–'}</td>
+      <td class="n">${pct(e?.['eval/pass@1_first_try'])}</td><td class="n">${pct(e?.['eval/solved_within_turns'])}</td>
+      <td class="n">${fe ? pct(fe.trained['eval/solved_within_turns']) + ` <span class="muted">(n=${fe.n})</span>` : '–'}</td></tr>`;
+  }));
+  $('cktable').innerHTML = `<thead><tr><th>Run</th><th>Checkpoint</th><th class="n">Step</th><th class="n">Eval subset, first try</th><th class="n">Eval subset, ≤N turns</th><th class="n">Full eval, ≤N turns</th></tr></thead><tbody>${rows.join('') || '<tr><td colspan="6" class="empty">No checkpoints.</td></tr>'}</tbody>`;
+}
+function flatten(o, p = '', out = {}) {
+  for (const [k, v] of Object.entries(o || {})) {
+    if (v && typeof v === 'object' && !Array.isArray(v)) flatten(v, p + k + '.', out); else out[p + k] = v;
+  }
+  return out;
+}
+function configTable() {
+  const S = sel(), flat = S.map(r => flatten(r.config));
+  const keys = [...new Set(flat.flatMap(Object.keys))].sort();
+  const only = $('onlydiff').checked && S.length > 1;
+  const rows = keys.map(k => {
+    const vals = flat.map(f => JSON.stringify(f[k] ?? null));
+    const differs = new Set(vals).size > 1;
+    if (only && !differs) return '';
+    return `<tr class="${differs && S.length > 1 ? 'diff' : ''}"><td><code>${esc(k)}</code></td>${vals.map(v => `<td>${esc(v === 'null' ? '–' : v.replace(/^"|"$/g, ''))}</td>`).join('')}</tr>`;
+  }).join('');
+  $('cfgtable').innerHTML = `<thead><tr><th>Key</th>${S.map(r => `<th>${esc(r.name)}</th>`).join('')}</tr></thead><tbody>${rows || `<tr><td colspan="${S.length + 1}" class="empty">${S.length > 1 ? 'Selected runs share every setting.' : 'No runs selected.'}</td></tr>`}</tbody>`;
+}
+
+// ---------------- episodes
+const KIND = {first: 'solved first try', fixed: 'fixed on retry', fail: 'failed'};
+runs.forEach(r => r.episodes.forEach((e, i) => {
+  const ok = t => t.total > 0 && t.passed === t.total;
+  e.i = i; e.kind = e.turns.length && ok(e.turns[0]) ? 'first' : e.turns.length && ok(e.turns[e.turns.length - 1]) ? 'fixed' : 'fail';
+}));
+let epRun = runs.findIndex(r => r.on && r.episodes.length); if (epRun < 0) epRun = 0;
+let filter = 'all', query = '', shown = [], cur = null;
+$('eprun').innerHTML = runs.map((r, i) => `<option value="${i}" ${i === epRun ? 'selected' : ''}>${esc(r.name)} (${r.episodes.length})</option>`).join('');
+function epList() {
+  const r = runs[epRun], q = query.toLowerCase();
+  shown = r.episodes.filter(e => (filter === 'all' || e.kind === filter) && (!q || e.id.toLowerCase().includes(q) || e.prompt.toLowerCase().includes(q)));
+  $('list').innerHTML = shown.map(e => `<button class="ep" data-i="${e.i}" aria-current="${e.i === cur}"><span>Step ${e.step}<span class="tag ${e.kind}">${KIND[e.kind]}</span></span><small>${esc(e.prompt.split('\n')[0] || e.id)}</small><b>${num(e.reward)}</b></button>`).join('') || '<p class="empty" style="padding:16px">No episodes match.</p>';
+  showEp(shown.some(e => e.i === cur) ? cur : (shown[0]?.i ?? null));
+}
+function showEp(i) {
+  cur = i;
+  for (const b of $('list').querySelectorAll('.ep')) b.setAttribute('aria-current', String(+b.dataset.i === i));
+  const e = runs[epRun].episodes[i];
+  if (!e) { $('detail').innerHTML = '<p class="empty">No episode selected.</p>'; return; }
+  const body = e.turns.map((t, k) => {
+    const last = k === e.turns.length - 1, solved = t.total > 0 && t.passed === t.total;
+    const status = t.total === 0 ? 'code failed to run' : `${t.passed}/${t.total} tests passed`;
+    return `<div class="turn"><h4>Attempt ${k + 1} <span class="tag ${solved ? 'first' : ''}">${status}</span></h4><pre><code>${esc((t.code || '').replace(/\s+$/, ''))}</code></pre>
+      ${solved ? '' : `<details ${last ? '' : 'open'}><summary>${last ? 'Final test output' : 'Feedback returned to the agent'}</summary><pre>${esc(t.feedback)}</pre></details>`}</div>`;
+  }).join('');
+  const adv = e.adv == null ? '–' : (e.adv > 0 ? '+' : '') + num(e.adv);
+  $('detail').innerHTML = `<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><strong>Step ${e.step} · ${esc(e.id)}</strong>
+    <span class="muted">reward ${num(e.reward)} · advantage ${adv}</span></div>
+    <div class="prompt">${esc(e.prompt || '(prompt not found)')}</div>${body}`;
+}
+function move(d) { const k = shown.findIndex(e => e.i === cur), n = shown[k + d]; if (n) { showEp(n.i); $('list').querySelector(`[data-i="${n.i}"]`)?.scrollIntoView({block: 'nearest'}); } }
+$('list').addEventListener('click', ev => { const b = ev.target.closest('.ep'); if (b) showEp(+b.dataset.i); });
+$('eprun').addEventListener('change', ev => { epRun = +ev.target.value; cur = null; epList(); });
+for (const f of ['all', 'first', 'fixed', 'fail']) $('f-' + f).addEventListener('click', () => {
+  filter = f; for (const g of ['all', 'first', 'fixed', 'fail']) $('f-' + g).setAttribute('aria-pressed', String(g === f)); epList();
+});
+$('q').addEventListener('input', ev => { query = ev.target.value; epList(); });
+document.addEventListener('keydown', ev => {
+  if (ev.target.matches('input,select,textarea')) return;
+  if (ev.key === 'ArrowRight' || ev.key === 'j') move(1);
+  if (ev.key === 'ArrowLeft' || ev.key === 'k') move(-1);
+});
+
+function renderAll() { summary(); charts(); baseline(); checkpoints(); configTable(); }
+$('smooth').addEventListener('input', charts);
+$('raw').addEventListener('change', charts);
+$('onlydiff').addEventListener('change', configTable);
+const themeObs = new MutationObserver(() => { charts(); baseline(); });
+themeObs.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { charts(); baseline(); });
+renderAll();
+epList();
+}
+</script>
+</body>
+</html>

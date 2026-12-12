@@ -1,7 +1,15 @@
+# Python
 __pycache__/
 *.egg-info/
 .venv/
+.pytest_cache/
+.ruff_cache/
+
+# Experiment outputs and generated data
 runs/
 checkpoints/
-.pytest_cache/
 data/mbpp_*.jsonl
+*.log
+
+# OS
+.DS_Store

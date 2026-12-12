@@ -1,0 +1,49 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Train: debug config (no model)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "coding_agent_rl.cli",
+      "args": ["train", "--config", "configs/debug.json", "--overwrite"],
+      "console": "integratedTerminal",
+      "justMyCode": true
+    },
+    {
+      "name": "Train: Qwen 0.5B on MBPP",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "coding_agent_rl.cli",
+      "args": ["train", "--config", "configs/mac_qwen05b.json"],
+      "console": "integratedTerminal",
+      "justMyCode": true
+    },
+    {
+      "name": "Evaluate: run checkpoint vs base",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "coding_agent_rl.cli",
+      "args": ["eval", "--run", "${input:runDir}", "--checkpoint", "final", "--baseline"],
+      "console": "integratedTerminal",
+      "justMyCode": true
+    },
+    {
+      "name": "Tests: current file",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "args": ["${file}", "-q"],
+      "console": "integratedTerminal",
+      "justMyCode": false
+    }
+  ],
+  "inputs": [
+    {
+      "id": "runDir",
+      "type": "promptString",
+      "description": "Run directory",
+      "default": "runs/mac_qwen05b"
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "test",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/bin/pytest -q",
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "lint",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/bin/ruff check src tests scripts && ${workspaceFolder}/.venv/bin/ruff format --check src tests scripts",
+      "problemMatcher": []
+    },
+    {
+      "label": "train: smoke (real model, 3 steps)",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/bin/car train --config configs/smoke_hf.json --overwrite",
+      "problemMatcher": []
+    },
+    {
+      "label": "dashboard: build and open",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/bin/car dashboard runs --open",
+      "problemMatcher": []
+    },
+    {
+      "label": "figures: export for README",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/bin/car plot runs/mac_qwen05b -o docs/figures --formats png",
+      "problemMatcher": []
+    }
+  ]
+}

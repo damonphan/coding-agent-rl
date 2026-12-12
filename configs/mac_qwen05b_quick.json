@@ -1,0 +1,45 @@
+{
+  "dataset_path": "data/mbpp_train.jsonl",
+  "eval_dataset_path": "data/mbpp_test.jsonl",
+  "steps": 60,
+  "batch_size": 4,
+  "eval_every": 20,
+  "eval_size": 50,
+  "save_every": 0,
+  "seed": 0,
+  "output_dir": "runs/mac_qwen05b_quick",
+  "sandbox": {
+    "timeout_s": 5.0,
+    "memory_mb": 1024,
+    "max_workers": 8
+  },
+  "env": {
+    "mode": "write",
+    "max_turns": 1
+  },
+  "reward": {
+    "kind": "test_pass_rate"
+  },
+  "policy": {
+    "kind": "hf",
+    "model_name": "Qwen/Qwen2.5-Coder-0.5B-Instruct",
+    "device": "auto",
+    "lora_r": 16,
+    "lora_alpha": 32,
+    "gradient_checkpointing": true,
+    "temperature": 0.8,
+    "eval_temperature": 0.0,
+    "max_new_tokens": 384,
+    "gen_batch_size": 32
+  },
+  "algo": {
+    "kind": "grpo",
+    "group_size": 8,
+    "lr": 5e-05,
+    "kl_coef": 0.0,
+    "clip_eps": 0.2,
+    "ppo_epochs": 1,
+    "micro_batch_size": 2,
+    "max_grad_norm": 1.0
+  }
+}

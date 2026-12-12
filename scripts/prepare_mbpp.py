@@ -5,6 +5,7 @@ Writes data/mbpp_train.jsonl (train + validation + prompt splits) and data/mbpp_
 The first test assert is shown in the prompt (standard MBPP practice) so the model
 knows the function name and signature; all asserts are used for grading.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -16,10 +17,15 @@ def convert(row: dict) -> dict:
     asserts = row["test_list"]
     setup = row.get("test_setup_code") or ""
     tests = (setup + "\n\n" if setup else "") + "\n\n".join(
-        f"def test_{i}():\n    {a.strip()}" for i, a in enumerate(asserts))
+        f"def test_{i}():\n    {a.strip()}" for i, a in enumerate(asserts)
+    )
     prompt = f"{row['text']}\nYour code should pass this test:\n{asserts[0]}"
-    return {"id": f"mbpp/{row['task_id']}", "prompt": prompt, "tests": tests,
-            "reference_solution": row["code"]}
+    return {
+        "id": f"mbpp/{row['task_id']}",
+        "prompt": prompt,
+        "tests": tests,
+        "reference_solution": row["code"],
+    }
 
 
 def main() -> None:
