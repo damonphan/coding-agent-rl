@@ -28,8 +28,15 @@ def grpo_loss(
     mask: torch.Tensor,
     clip_eps: float,
     kl_coef: float,
+    agg: str = "seq_mean",
+    norm_tokens: int = 512,
 ) -> tuple[torch.Tensor, dict[str, float]]:
-    """Clipped surrogate (+ optional KL) averaged over tokens, then over sequences.
+    """Clipped surrogate (+ optional KL), aggregated per ``agg``.
+
+    ``seq_mean`` averages over each sequence's tokens, then over sequences (GRPO).
+    ``token_sum`` sums each sequence's tokens and divides by the constant
+    ``norm_tokens`` before averaging over sequences (Dr. GRPO), so long and short
+    completions are not weighted differently per token.
 
     Log-prob tensors and ``mask`` are ``[B, T]``; ``adv`` is ``[B]``.
     Returns the scalar loss and ``{"kl", "clip_frac"}`` statistics.
@@ -45,8 +52,10 @@ def grpo_loss(
     else:
         kl = torch.zeros_like(new_lp)
     per_tok = pg + kl_coef * kl
-    denom = mask.sum(1).clamp(min=1)
-    loss = ((per_tok * mask).sum(1) / denom).mean()
+    if agg == "token_sum":
+        loss = ((per_tok * mask).sum(1) / norm_tokens).mean()
+    else:
+        loss = ((per_tok * mask).sum(1) / mask.sum(1).clamp(min=1)).mean()
     with torch.no_grad():
         clipped = ((ratio - 1).abs() > clip_eps).float()
         stats = {
@@ -70,7 +79,12 @@ class GRPO(Algorithm):
             rewards = [t.reward for t in group]
             mean, std = statistics.fmean(rewards), statistics.pstdev(rewards)
             for t in group:
-                t.advantage = (t.reward - mean) / (std + 1e-6) if std > 0 else 0.0
+                if std == 0:
+                    t.advantage = 0.0
+                elif self.cfg.adv_norm == "none":
+                    t.advantage = t.reward - mean
+                else:
+                    t.advantage = (t.reward - mean) / (std + 1e-6)
 
     def update(self, groups: list[list[Trajectory]]) -> dict[str, Any]:
         """Compute advantages and take ``ppo_epochs`` optimizer steps.
@@ -123,7 +137,17 @@ class GRPO(Algorithm):
                 new, mask = lp(chunk)
                 o = old[j] if old is not None else new.detach()
                 adv = torch.tensor([c[2] for c in chunk], device=new.device, dtype=new.dtype)
-                loss, st = grpo_loss(new, o, ref, adv, mask, self.cfg.clip_eps, self.cfg.kl_coef)
+                loss, st = grpo_loss(
+                    new,
+                    o,
+                    ref,
+                    adv,
+                    mask,
+                    self.cfg.clip_eps,
+                    self.cfg.kl_coef,
+                    agg=self.cfg.loss_agg,
+                    norm_tokens=self.cfg.loss_norm_tokens,
+                )
                 w = len(chunk) / len(samples)
                 (loss * w).backward()
                 totals["loss"] += loss.item() * w / epochs

@@ -8,6 +8,7 @@ from math import comb
 from typing import Any
 
 from .data import Problem
+from .env import Trajectory
 from .policies import Policy
 from .rewards import RewardFn
 from .rollout import RolloutCollector
@@ -53,6 +54,36 @@ def evaluate(
     max_workers: int = 8,
 ) -> EvalResult:
     """Run one episode per problem at ``temperature`` (0 = greedy)."""
+    trajs = eval_episodes(
+        policy,
+        problems,
+        sandbox,
+        reward_fn,
+        mode=mode,
+        max_turns=max_turns,
+        temperature=temperature,
+        max_workers=max_workers,
+    )
+    return EvalResult(
+        problem_ids=[t.problem.id for t in trajs],
+        first_try=[t.solved_first_try for t in trajs],
+        solved=[t.solved for t in trajs],
+        reward=[t.reward for t in trajs],
+    )
+
+
+def eval_episodes(
+    policy: Policy,
+    problems: list[Problem],
+    sandbox: Sandbox,
+    reward_fn: RewardFn,
+    *,
+    mode: str,
+    max_turns: int,
+    temperature: float,
+    max_workers: int = 8,
+) -> list[Trajectory]:
+    """The episodes behind :func:`evaluate`, one per problem, with code and results."""
     collector = RolloutCollector(
         policy=policy,
         sandbox=sandbox,
@@ -65,15 +96,9 @@ def evaluate(
     previous = policy.temperature_override
     policy.temperature_override = temperature
     try:
-        trajs = [g[0] for g in collector.collect(problems)]
+        return [g[0] for g in collector.collect(problems)]
     finally:
         policy.temperature_override = previous
-    return EvalResult(
-        problem_ids=[t.problem.id for t in trajs],
-        first_try=[t.solved_first_try for t in trajs],
-        solved=[t.solved for t in trajs],
-        reward=[t.reward for t in trajs],
-    )
 
 
 def mcnemar_exact_p(gained: int, lost: int) -> float:

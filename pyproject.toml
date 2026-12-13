@@ -26,7 +26,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-"coding_agent_rl.dashboard" = ["template.html"]
+"coding_agent_rl.webapp" = ["index.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

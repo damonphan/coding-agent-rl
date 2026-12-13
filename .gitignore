@@ -13,3 +13,5 @@ data/mbpp_*.jsonl
 
 # OS
 .DS_Store
+data/apps_*.jsonl
+data/mbpp_apps_*.jsonl

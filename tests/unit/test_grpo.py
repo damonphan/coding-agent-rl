@@ -1,3 +1,5 @@
+import pytest
+
 from coding_agent_rl.algorithms import GRPO
 from coding_agent_rl.config import AlgoConfig
 from coding_agent_rl.env import CodingEnv
@@ -34,3 +36,12 @@ def test_skipped_update_is_explicit(sample_problems):
     m = GRPO(DummyPolicy(), AlgoConfig()).update([group])
     assert m["skipped"] is True and m["skip_reason"] == "policy_not_trainable"
     assert "loss" not in m and "grad_norm" not in m
+
+
+def test_adv_norm_none_is_mean_centered_only(sample_problems):
+    p = sample_problems[0]
+    group = [_traj(p, p.reference_solution), _traj(p, p.buggy_code)]
+    GRPO(DummyPolicy(), AlgoConfig(adv_norm="none")).compute_advantages([group])
+    r = [t.reward for t in group]
+    mean = sum(r) / 2
+    assert [t.advantage for t in group] == pytest.approx([x - mean for x in r])

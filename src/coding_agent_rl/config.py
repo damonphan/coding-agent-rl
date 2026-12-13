@@ -43,6 +43,10 @@ class PolicyConfig:
     lora_alpha: int = 32
     gradient_checkpointing: bool = False
     temperature: float = 1.0  # sampling temperature for training rollouts
+    # Temperature applied to logits when scoring completions for the loss. 1.0 scores
+    # samples under the untempered policy (the original behavior); setting it equal to
+    # `temperature` scores them under the distribution they were actually sampled from.
+    logprob_temperature: float = 1.0
     eval_temperature: float = 0.0  # 0 = greedy
     top_p: float = 1.0
     max_new_tokens: int = 512
@@ -59,6 +63,14 @@ class AlgoConfig:
     ppo_epochs: int = 1  # optimizer passes per rollout batch
     micro_batch_size: int = 4  # sequences per forward/backward
     max_grad_norm: float = 1.0
+    # Advantage normalization: "std" divides by the group's reward std (GRPO);
+    # "none" uses reward - group mean only (Dr. GRPO).
+    adv_norm: str = "std"
+    # Loss aggregation: "seq_mean" averages over each sequence's tokens, then over
+    # sequences (GRPO); "token_sum" sums each sequence's token losses and divides by
+    # the constant `loss_norm_tokens`, removing the length bias (Dr. GRPO).
+    loss_agg: str = "seq_mean"
+    loss_norm_tokens: int = 512
 
 
 _SECTIONS: dict[str, type] = {
@@ -144,6 +156,7 @@ class TrainConfig:
         need(p.lora_r >= 0, "policy.lora_r must be >= 0")
         need(not (p.adapter_path and p.lora_r == 0), "policy.adapter_path requires lora_r > 0")
         need(p.temperature >= 0 and p.eval_temperature >= 0, "temperatures must be >= 0")
+        need(p.logprob_temperature > 0, "policy.logprob_temperature must be > 0")
         need(0 < p.top_p <= 1, "policy.top_p must be in (0, 1]")
         need(p.max_new_tokens >= 1, "policy.max_new_tokens must be >= 1")
         need(p.gen_batch_size >= 1, "policy.gen_batch_size must be >= 1")
@@ -160,6 +173,9 @@ class TrainConfig:
         need(a.ppo_epochs >= 1, "algo.ppo_epochs must be >= 1")
         need(a.micro_batch_size >= 1, "algo.micro_batch_size must be >= 1")
         need(a.max_grad_norm > 0, "algo.max_grad_norm must be > 0")
+        choice(a.adv_norm, "algo.adv_norm", ("std", "none"))
+        choice(a.loss_agg, "algo.loss_agg", ("seq_mean", "token_sum"))
+        need(a.loss_norm_tokens >= 1, "algo.loss_norm_tokens must be >= 1")
 
         if check_paths:
             for name in ("dataset_path", "eval_dataset_path"):

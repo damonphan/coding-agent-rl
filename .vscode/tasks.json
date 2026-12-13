@@ -2,10 +2,20 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "web app: start",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/bin/car ui",
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
       "label": "test",
       "type": "shell",
       "command": "${workspaceFolder}/.venv/bin/pytest -q",
-      "group": { "kind": "test", "isDefault": true },
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      },
       "problemMatcher": []
     },
     {
@@ -21,9 +31,9 @@
       "problemMatcher": []
     },
     {
-      "label": "dashboard: build and open",
+      "label": "site: export read-only snapshot",
       "type": "shell",
-      "command": "${workspaceFolder}/.venv/bin/car dashboard runs --open",
+      "command": "${workspaceFolder}/.venv/bin/car dashboard -o runs/site.html && open runs/site.html",
       "problemMatcher": []
     },
     {

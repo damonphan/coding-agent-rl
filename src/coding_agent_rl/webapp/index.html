@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>coding-agent-rl</title>
+<meta name="claude:search" content="A local web app for reinforcement-learning experiments that train language models to write and repair code. Start a training run by choosing a model and settings, watch it live, read every attempt the agent made with its test feedback, and compare runs with charts, baseline results and hyperparameter differences. Dark, monochrome research app with large light headlines and small uppercase monospace labels.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;400;500&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;
+--bg:light-dark(#f6f6f4,#151515);--ink:light-dark(#141414,#ececec);--soft:light-dark(#5f5f5f,#a3a3a3);
+--panel:light-dark(#ffffff,#1b1b1b);--line:light-dark(#dcdcd8,#303030);--field:light-dark(#f1f1ee,#111111);
+--hover:light-dark(#ececea,#222222);--sel:light-dark(#e6e6e2,#262626);
+--pink:var(--ink);--pass:light-dark(#1f7a4d,#8fd3a8);--warn:light-dark(#a85a12,#e3a86a);--fb:light-dark(#fbeee6,#261c1c);
+--sans:"Inter Tight",Inter,ui-sans-serif,system-ui,sans-serif;--mono:"Space Mono",ui-monospace,Menlo,monospace}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+.snap [data-svg]{display:none}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:300 15px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
+h1,h2,h3{font-family:var(--sans);font-weight:300;line-height:1.05;margin:0;letter-spacing:-.02em}
+.mono,.label,th,.tab,.btn,.chip,.pill,.tag,.cap,label.f,.legend,.ch h3,.card>h3,.card h3,details summary{font-family:var(--mono);font-weight:400;letter-spacing:.06em;text-transform:uppercase}
+h2{font-size:clamp(40px,6vw,76px);letter-spacing:-.035em}
+h3{font-size:12.5px;color:var(--ink)}
+a{color:inherit}
+code{font:12.5px var(--mono);text-transform:none;letter-spacing:0}
+header{display:flex;align-items:center;gap:16px;padding:12px max(2vw,16px);border-bottom:1px solid var(--line);min-height:57px}
+header h1{font:400 13px var(--mono);letter-spacing:.12em;text-transform:uppercase}
+header .muted{font:11px var(--mono);letter-spacing:.06em;text-transform:uppercase}
+.shell{display:grid;grid-template-columns:minmax(0,280px) minmax(0,1fr);height:calc(100% - 57px)}
+@media(max-width:820px){.shell{grid-template-columns:minmax(0,1fr);height:auto}}
+aside{border-right:1px solid var(--line);padding:20px;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
+@media(max-width:820px){aside{border-right:0;border-bottom:1px solid var(--line);max-height:340px}}
+main{overflow-y:auto;padding:clamp(20px,4vw,56px)}
+.wrap{max-width:1100px}
+button,input,select{font:inherit;font-size:16px;color:inherit}
+.btn{min-height:44px;padding:0 18px;border-radius:0;border:1px solid var(--line);background:var(--panel);cursor:pointer;font-size:12.5px}
+.btn:hover:not(:disabled){border-color:var(--ink);background:var(--hover)}
+.btn.primary:hover:not(:disabled){background:var(--ink);opacity:.85}
+.btn.primary{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.btn.small{min-height:32px;padding:0 12px;font-size:11px}
+.btn[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.full{width:100%}
+:focus-visible{outline:1px solid var(--ink);outline-offset:3px}
+.label{font-size:12px;color:var(--soft);margin:18px 2px 4px}
+.run{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 10px;align-items:center;text-align:left;width:100%;min-height:56px;padding:10px 8px;border:0;border-bottom:1px solid var(--line);background:transparent;cursor:pointer}
+.run:hover{background:var(--hover)}
+.run[aria-current=true]{background:var(--sel);box-shadow:inset 3px 0 0 var(--ink);padding-left:12px}
+.run b{font-weight:500;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.run small{grid-column:2;color:var(--soft);font:11px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.run .v{grid-row:1/3;grid-column:3;font:12px var(--mono)}
+.dot{grid-row:1/3;width:6px;height:6px;border-radius:50%;background:var(--line)}
+.dot.running{background:var(--ink);box-shadow:0 0 0 4px color-mix(in srgb,var(--ink) 18%,transparent)}
+.dot.finished{background:var(--soft)}.dot.failed{background:var(--warn)}
+.muted{color:var(--soft)}
+.card{background:var(--panel);border:1px solid var(--line);padding:clamp(18px,2.6vw,28px);margin-top:20px}
+.card>h3{margin-bottom:16px}
+.models{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media(max-width:600px){.models{grid-template-columns:minmax(0,1fr)}}
+.opt{display:flex;gap:10px;align-items:flex-start;padding:14px;border:1px solid var(--line);cursor:pointer}
+.opt:hover{background:var(--hover)}
+.opt:has(input:checked){border-color:var(--ink);background:var(--sel)}
+.opt input{margin-top:4px;accent-color:var(--ink)}
+.opt b{display:block;font-weight:400}
+.opt span{font-size:13px;color:var(--soft)}
+.fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--soft)}
+.inp,label.f input,label.f select{min-height:44px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;padding:0 2px;color:var(--ink);font:300 18px var(--sans);text-transform:none;letter-spacing:0}
+.inp:focus,label.f input:focus{border-bottom-color:var(--ink);outline:none}
+label.f{font-size:11px;justify-content:space-between}
+details summary{cursor:pointer;min-height:32px;font-size:12px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.between{justify-content:space-between}
+.err{white-space:pre-wrap;color:var(--warn);font-size:14px;margin:12px 0 0}
+.pill{display:inline-block;font-size:10.5px;padding:3px 8px;border:1px solid var(--line);color:var(--soft)}
+.pill.running{border-color:var(--ink);color:var(--ink)}.pill.finished{color:var(--ink)}.pill.failed{border-color:var(--warn);color:var(--warn)}
+.bar{height:2px;background:var(--line);overflow:hidden;margin:18px 0 8px}
+.bar i{display:block;height:100%;background:var(--ink)}
+@media(prefers-reduced-motion:no-preference){.bar i{transition:width .5s}}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+@media(max-width:700px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.stat b{display:block;font:300 clamp(32px,4vw,48px)/1 var(--sans);letter-spacing:-.03em;margin-bottom:8px}
+.stat span{font:11px/1.5 var(--mono);letter-spacing:.04em;text-transform:uppercase;color:var(--soft)}
+.pos{color:var(--pass)}.neg{color:var(--warn)}
+.tabs{display:flex;gap:6px;margin-top:28px;border-bottom:1px solid var(--line)}
+.tab{min-height:46px;padding:0 4px;margin-right:22px;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;background:none;cursor:pointer;font-size:13px;color:var(--soft)}
+.tab:hover{color:var(--ink)}
+.tab[aria-selected=true]{color:var(--ink);border-bottom-color:var(--ink);font-weight:700}
+.charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+@media(max-width:820px){.charts{grid-template-columns:minmax(0,1fr)}}
+.charts .card{margin-top:0}
+.ch{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
+.box{position:relative}
+.box svg{width:100%;height:220px;display:block}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font:11.5px var(--mono);line-height:1.45;padding:6px 8px;border-radius:6px;white-space:nowrap;z-index:2}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11px;color:var(--soft);margin-top:6px}
+.legend i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}
+.cap{font-size:11px;line-height:1.7;color:var(--soft);margin:8px 0 0}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;font-weight:300;font-variant-numeric:tabular-nums}
+th{font-size:11px;color:var(--soft);text-align:left;border-bottom:1px solid var(--line);padding:8px 14px 8px 0;white-space:nowrap}
+td{border-bottom:1px solid var(--line);padding:8px 14px 8px 0;vertical-align:top}
+.n{text-align:right;white-space:nowrap}
+tr.diff td{font-weight:500}
+td:first-child{white-space:nowrap}
+.sw{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px}
+pre{overflow:auto;max-height:340px;background:var(--field);border:1px solid var(--line);padding:14px;margin:0;font:12px/1.6 var(--mono);white-space:pre-wrap}
+.vgrid{display:grid;grid-template-columns:minmax(0,280px) minmax(0,1fr);gap:18px;margin-top:14px}
+@media(max-width:900px){.vgrid{grid-template-columns:minmax(0,1fr)}}
+#ep-list{max-height:640px;overflow-y:auto;display:flex;flex-direction:column;gap:6px}
+@media(max-width:900px){#ep-list{max-height:260px}}
+.ep{flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;text-align:left;width:100%;min-height:44px;padding:10px 4px;border:0;border-bottom:1px solid var(--line);background:transparent;cursor:pointer}
+.ep:hover{background:var(--hover)}
+.ep[aria-current=true]{background:var(--sel);box-shadow:inset 3px 0 0 var(--ink);padding-left:12px}
+.ep small{color:var(--soft);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ep b{grid-row:1/3;grid-column:2;align-self:center;font:12px var(--mono)}
+.tag{font-size:9.5px;padding:1px 6px;border:1px solid var(--line);margin-left:8px;vertical-align:2px}
+.t-first{color:var(--pass);border-color:color-mix(in srgb,var(--pass) 45%,transparent)}.t-fixed{color:var(--ink);border-color:var(--ink)}.t-fail{color:var(--soft)}
+.prompt{white-space:pre-wrap;font-size:17px;border-left:1px solid var(--ink);padding:4px 0 4px 18px;margin:20px 0}
+.turn{margin-top:18px;padding-left:16px;border-left:2px solid var(--line)}
+.res{display:flex;align-items:center;gap:8px;margin:10px 0;font:11px var(--mono);letter-spacing:.06em;text-transform:uppercase}
+.dots{display:flex;gap:3px}.dots i{width:8px;height:8px;background:var(--warn)}.dots i.ok{background:var(--pass)}
+pre.fb{background:var(--fb);border-color:transparent}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 14px;border:1px solid var(--line);cursor:pointer;font-size:11px}
+.chip input{accent-color:var(--ink)}
+.empty{color:var(--soft);padding:12px 0}
+</style>
+</head>
+<body>
+<header>
+  <h1>coding-agent-rl</h1>
+  <span class="muted" id="busy"></span>
+  <button class="btn small" id="theme" style="margin-left:auto" aria-label="Switch colour theme">Dark</button>
+</header>
+<div class="shell">
+  <aside>
+    <button class="btn primary full" id="nav-new">New training run</button>
+    <button class="btn full" id="nav-compare">Compare runs</button>
+    <p class="label">Runs</p>
+    <div id="runs" style="display:flex;flex-direction:column;gap:6px"><p class="empty">Loading…</p></div>
+  </aside>
+  <main><div class="wrap" id="view"></div></main>
+</div>
+<span id="probe" hidden></span>
+
+<template id="tpl-new">
+  <h2>New training run</h2>
+  <p class="muted" style="margin:16px 0 0">Starts <code>car train</code> on this machine. You can close the page; training keeps going.</p>
+  <form id="form" novalidate>
+    <div class="card">
+      <h3>Model</h3>
+      <div class="models" id="models"></div>
+      <label class="f" style="margin-top:12px">Or any Hugging Face causal LM id
+        <input id="custom" placeholder="e.g. deepseek-ai/deepseek-coder-1.3b-instruct" autocomplete="off"></label>
+    </div>
+    <div class="card">
+      <h3>Problems</h3>
+      <div class="models" id="datasets"></div>
+      <div class="row" id="mbpp-row" style="margin-top:12px" hidden>
+        <button type="button" class="btn" id="mbpp-dl">Download MBPP</button>
+        <span class="muted" id="mbpp-msg">MBPP is not on this machine yet (about 1 MB).</span>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Training</h3>
+      <div class="fields">
+        <label class="f">Steps<input type="number" min="1" id="steps"></label>
+        <label class="f">Problems per step<input type="number" min="1" id="batch_size"></label>
+        <label class="f">Attempts per problem<input type="number" min="2" id="group_size"></label>
+        <label class="f">Learning rate<input type="number" step="any" min="0" id="lr"></label>
+        <label class="f">Max turns per attempt<input type="number" min="1" id="max_turns"></label>
+        <label class="f">Sampling temperature<input type="number" step="0.05" min="0" id="temperature"></label>
+      </div>
+      <p class="cap" id="per-step" style="margin-top:12px"></p>
+    </div>
+    <div class="card">
+      <h3>Evaluation</h3>
+      <div class="fields">
+        <label class="f">Evaluate every N steps<input type="number" min="0" id="eval_every"></label>
+        <label class="f">Held-out problems<input type="number" min="1" id="eval_size"></label>
+      </div>
+    </div>
+    <div class="card">
+      <details>
+        <summary>Advanced</summary>
+        <div class="fields" style="margin-top:12px">
+          <label class="f">LoRA rank<input type="number" min="0" id="lora_r"></label>
+          <label class="f">KL coefficient<input type="number" step="any" min="0" id="kl_coef"></label>
+          <label class="f">Max new tokens<input type="number" min="1" id="max_new_tokens"></label>
+          <label class="f">Checkpoint every N steps<input type="number" min="0" id="save_every"></label>
+          <label class="f">Seed<input type="number" id="seed"></label>
+          <label class="f">Base config<select id="base_config"></select></label>
+        </div>
+        <label class="row" style="margin-top:12px"><input type="checkbox" id="overwrite"> Replace an existing run with the same name</label>
+      </details>
+    </div>
+    <div class="card">
+      <label class="f">Run name<input id="name" autocomplete="off" required></label>
+      <div class="row" style="margin-top:14px">
+        <button class="btn primary" id="start" type="submit">Start training</button>
+        <span class="muted" id="busy2"></span>
+      </div>
+      <p class="err" id="err" role="alert"></p>
+    </div>
+  </form>
+</template>
+
+<script id="snapshot" type="application/json">null</script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pct = (x, d = 1) => x == null ? '–' : (x * 100).toFixed(d) + '%';
+const num = (x, d = 3) => x == null ? '–' : (+x).toFixed(d);
+const short = m => String(m || '').split('/').pop();
+const PALETTE = ['var(--ink)', '#3b6fe0', '#d9822b', '#2f9e6b', '#8a5cd6', '#d64545', '#a8901c', '#1f9fb0'];
+const FIELDS = ['steps','batch_size','group_size','lr','max_turns','temperature','eval_every','eval_size','lora_r','kl_coef','max_new_tokens','save_every','seed'];
+const SNAP = JSON.parse($('snapshot').textContent);
+let runs = [], current = null, timer = null;
+const cache = {detail: {}, episodes: {}};
+const stopTimer = () => { clearTimeout(timer); timer = null; };
+
+// ---------------------------------------------------------------- data access
+async function api(path, body) {
+  if (SNAP) {
+    if (body !== undefined) throw new Error('This is a read-only snapshot. Run `car ui` to start or stop runs.');
+    if (path === '/api/runs') return SNAP.runs;
+    let m = path.match(/^\/api\/runs\/([^/]+)\/episodes$/); if (m) return SNAP.episodes[decodeURIComponent(m[1])] || [];
+    m = path.match(/^\/api\/runs\/([^/]+)$/); if (m && SNAP.details[decodeURIComponent(m[1])]) return SNAP.details[decodeURIComponent(m[1])];
+    throw new Error('Not available in a snapshot.');
+  }
+  const r = await fetch(path, body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || r.statusText);
+  return data;
+}
+const detail = async name => (cache.detail[name] = await api('/api/runs/' + encodeURIComponent(name)));
+const isActive = d => d.status === 'running' || Object.values(d.jobs || {}).some(j => j.status === 'running');
+function fmtDur(s) {
+  if (s == null || !isFinite(s)) return '–';
+  s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+  return h ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m ${String(s % 60).padStart(2, '0')}s`;
+}
+const trainTime = d => { const last = d.train[d.train.length - 1]; return last?.elapsed_s ?? d.train.reduce((s, r) => s + (r.time_step_s || 0), 0); };
+function ema(vals, a) { let m = 0, k = 0; return vals.map(v => { if (v == null) return null; k++; m = a * m + (1 - a) * v; return a ? m / (1 - a ** k) : v; }); }
+const avg = (rows, key, n = 20) => { const v = rows.slice(-n).map(r => r[key]).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+const fullEval = d => d.full_evals.find(e => e.checkpoint === 'final' && e.comparison) || d.full_evals.find(e => e.comparison);
+
+// ---------------------------------------------------------------- charts (SVG, hover, export)
+function resolve(c) { if (!String(c).startsWith('var(')) return c; const p = $('probe'); p.style.color = c; return getComputedStyle(p).color; }
+function chartCard(id, title, caption = '') {
+  return `<div class="card"><div class="ch"><h3>${esc(title)}</h3><button class="btn small" data-svg="${id}" title="Download as SVG">SVG</button></div>
+    <div class="box" id="${id}"><svg role="img" aria-label="${esc(title)}"></svg><div class="tip" hidden></div></div><div class="legend" id="${id}-lg"></div>${caption ? `<p class="cap">${esc(caption)}</p>` : ''}</div>`;
+}
+function niceScale(lo, hi) {
+  const span = (hi - lo) || Math.abs(hi) || 0.1;
+  const step = [0.01, 0.02, 0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100].find(s => span / s <= 5) || 100;
+  lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+  if (hi === lo) hi = lo + step;
+  return {lo, hi, step};
+}
+function chart(id, series, o = {}) {
+  const box = $(id); if (!box) return;
+  const svg = box.querySelector('svg'), tip = box.querySelector('.tip');
+  const raw = series;
+  const draw = () => {
+    const ink = resolve('var(--ink)'), soft = resolve('var(--soft)'), line = resolve('var(--line)');
+    series = raw.map(s => ({...s, color: resolve(s.color)}));
+    const lg = $(id + '-lg');
+    if (lg) lg.innerHTML = series.filter(s => s.label && !s.nolegend).map(s => `<span><i style="background:${s.color}${s.dash ? ';opacity:.6' : ''}"></i>${esc(s.label)}</span>`).join('');
+    const W = svg.clientWidth, H = svg.clientHeight; if (!W) return;
+    const all = series.flatMap(s => s.pts.map(p => p[1])).filter(v => v != null);
+    if (!all.length) { svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" fill="${soft}" font-size="13">No data yet</text>`; svg.onmousemove = null; return; }
+    const xm = o.xmax || Math.max(1, ...series.flatMap(s => s.pts.map(p => p[0])));
+    let lo = Math.min(...all), hi = Math.max(...all);
+    if (o.zero) lo = Math.min(0, lo);
+    const sc = niceScale(Math.max(o.pct ? 0 : -Infinity, lo), hi);
+    const L = 48, R = 12, T = 10, B = 26;
+    const x = v => L + (W - L - R) * v / xm, y = v => T + (H - T - B) * (1 - (v - sc.lo) / (sc.hi - sc.lo));
+    const fmt = v => o.pct ? Math.round(v * 100) + '%' : o.unit ? +v.toFixed(2) + o.unit : +v.toFixed(2);
+    let g = `<rect width="${W}" height="${H}" fill="none"/>`;
+    for (let v = sc.lo; v <= sc.hi + 1e-9; v += sc.step)
+      g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="${line}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" font-family="Space Mono,monospace" fill="${soft}">${fmt(v)}</text>`;
+    for (const f of [0, 0.25, 0.5, 0.75, 1]) g += `<text x="${x(xm * f)}" y="${H - 7}" text-anchor="middle" font-size="11" font-family="Space Mono,monospace" fill="${soft}">${Math.round(xm * f)}</text>`;
+    for (const s of series) {
+      const pts = s.pts.filter(p => p[1] != null); if (!pts.length) continue;
+      g += `<path d="${pts.map((p, i) => `${i ? 'L' : 'M'}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join('')}" fill="none" stroke="${s.color}" stroke-width="${s.width || 2}" ${s.dash ? 'stroke-dasharray="5 4"' : ''} opacity="${s.opacity ?? 1}" stroke-linejoin="round"/>`;
+      if (s.dots) g += pts.map(p => `<circle cx="${x(p[0])}" cy="${y(p[1])}" r="3.5" fill="${s.color}"/>`).join('');
+    }
+    g += `<line class="guide" y1="${T}" y2="${H - B}" stroke="${ink}" stroke-opacity=".35" visibility="hidden"/>`;
+    svg.innerHTML = g;
+    const guide = svg.querySelector('.guide');
+    svg.onmousemove = e => {
+      const r = svg.getBoundingClientRect(), step = (e.clientX - r.left - L) / (W - L - R) * xm;
+      const rows = [];
+      let at = null;
+      for (const s of series) {
+        if (!s.label || s.nohover) continue;
+        let best = null;
+        for (const p of s.pts) if (p[1] != null && (best == null || Math.abs(p[0] - step) < Math.abs(best[0] - step))) best = p;
+        if (best) { rows.push(`<span style="color:${s.color}">●</span> ${esc(s.label)}: <b>${fmt(best[1])}</b>`); at ??= best[0]; }
+      }
+      if (!rows.length || at == null) return;
+      guide.setAttribute('x1', x(at)); guide.setAttribute('x2', x(at)); guide.setAttribute('visibility', 'visible');
+      tip.innerHTML = `step ${at}<br>${rows.join('<br>')}`; tip.hidden = false;
+      const left = Math.min(Math.max(0, x(at) + 12), W - tip.offsetWidth);
+      tip.style.left = left + 'px'; tip.style.top = '6px';
+    };
+    svg.onmouseleave = () => { tip.hidden = true; guide.setAttribute('visibility', 'hidden'); };
+  };
+  box._draw = draw; draw();
+  if (!box._ro) { box._ro = new ResizeObserver(() => box._draw()); box._ro.observe(svg); }
+}
+function bars(id, groups) {
+  // groups: [{label, items: [{label, value, color, opacity, note}]}]
+  const box = $(id); if (!box) return;
+  const svg = box.querySelector('svg'), tip = box.querySelector('.tip');
+  const draw = () => {
+    const soft = resolve('var(--soft)'), line = resolve('var(--line)'), ink = resolve('var(--ink)');
+    const W = svg.clientWidth, H = svg.clientHeight; if (!W) return;
+    const top = Math.max(...groups.flatMap(g => g.items.map(i => i.value)), 0.1);
+    const sc = niceScale(0, top * 1.12);
+    const L = 48, R = 12, T = 18, B = 28, gw = (W - L - R) / groups.length;
+    const y = v => T + (H - T - B) * (1 - v / sc.hi);
+    let g = '';
+    for (let v = 0; v <= sc.hi + 1e-9; v += sc.step) g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="${line}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" font-family="Space Mono,monospace" fill="${soft}">${Math.round(v * 100)}%</text>`;
+    groups.forEach((grp, gi) => {
+      const n = grp.items.length, bw = Math.min(56, gw * 0.8 / n), x0 = L + gi * gw + (gw - bw * n) / 2;
+      grp.items.forEach((it, k) => {
+        const bx = x0 + k * bw, by = y(it.value), c = resolve(it.color);
+        g += `<rect x="${bx + 2}" y="${by}" width="${bw - 4}" height="${y(0) - by}" rx="3" fill="${c}" opacity="${it.opacity ?? 1}" data-tip="${esc(it.label + ': ' + pct(it.value) + (it.note ? ' · ' + it.note : ''))}"/>`;
+        g += `<text x="${bx + bw / 2}" y="${by - 5}" text-anchor="middle" font-size="11" font-family="Space Mono,monospace" fill="${ink}">${pct(it.value)}</text>`;
+      });
+      g += `<text x="${L + gi * gw + gw / 2}" y="${H - 8}" text-anchor="middle" font-size="12" font-family="Space Mono,monospace" fill="${soft}">${esc(grp.label)}</text>`;
+    });
+    svg.innerHTML = g;
+    svg.onmousemove = e => {
+      const t = e.target.getAttribute?.('data-tip');
+      if (!t) { tip.hidden = true; return; }
+      tip.textContent = t; tip.hidden = false;
+      const r = svg.getBoundingClientRect();
+      tip.style.left = Math.min(e.clientX - r.left + 10, W - tip.offsetWidth) + 'px'; tip.style.top = Math.max(0, e.clientY - r.top - 34) + 'px';
+    };
+    svg.onmouseleave = () => { tip.hidden = true; };
+  };
+  box._draw = draw; draw();
+  if (!box._ro) { box._ro = new ResizeObserver(() => box._draw()); box._ro.observe(svg); }
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-svg]'); if (!b) return;
+  const svg = $(b.dataset.svg)?.querySelector('svg'); if (!svg) return;
+  const clone = svg.cloneNode(true);
+  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  clone.setAttribute('width', svg.clientWidth); clone.setAttribute('height', svg.clientHeight);
+  clone.querySelector('.guide')?.remove();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([clone.outerHTML], {type: 'image/svg+xml'}));
+  a.download = `${current || 'chart'}-${b.dataset.svg}.svg`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+
+// ---------------------------------------------------------------- sidebar
+async function loadRuns() {
+  try { runs = await api('/api/runs'); } catch { return; }
+  const busy = runs.find(r => r.status === 'running');
+  $('busy').textContent = SNAP ? `Snapshot from ${SNAP.generated} (read-only)` : busy ? `Training ${busy.name}: step ${busy.step}/${busy.steps}` : '';
+  $('runs').innerHTML = runs.length ? runs.map(r => `
+    <button class="run" data-name="${esc(r.name)}" aria-current="${r.name === current}">
+      <span class="dot ${esc(r.status)}"></span><b>${esc(r.name)}</b>
+      <small>${esc(short(r.model))} · ${r.step}/${r.steps ?? '?'} · ${esc(r.status)}</small>
+      <span class="v">${pct(r.latest)}</span></button>`).join('')
+    : '<p class="empty">No runs yet.</p>';
+}
+$('runs').addEventListener('click', e => { const b = e.target.closest('.run'); if (b) location.hash = 'run-' + b.dataset.name; });
+$('nav-new').addEventListener('click', () => { location.hash = 'new'; });
+$('nav-compare').addEventListener('click', () => { location.hash = 'compare'; });
+if (SNAP) { $('nav-new').hidden = true; document.documentElement.classList.add('snap'); }
+const setTheme = t => {
+  document.documentElement.dataset.theme = t; $('theme').textContent = t === 'dark' ? 'Light' : 'Dark';
+  try { localStorage.setItem('theme', t); } catch {}
+  document.querySelectorAll('.box').forEach(b => b._draw?.());
+};
+let savedTheme = 'light'; try { savedTheme = localStorage.getItem('theme') || 'light'; } catch {}
+setTheme(savedTheme);
+$('theme').addEventListener('click', () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
+
+// ---------------------------------------------------------------- new run
+async function showNew() {
+  current = null; stopTimer();
+  $('view').replaceChildren($('tpl-new').content.cloneNode(true));
+  let opts;
+  try { opts = await api('/api/options'); } catch (e) { $('view').innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  $('models').innerHTML = opts.models.map((m, i) => `<label class="opt"><input type="radio" name="model" value="${esc(m.id)}" ${i === 0 ? 'checked' : ''}><span><b>${esc(short(m.id))}</b><span>${esc(m.note)}</span></span></label>`).join('');
+  $('datasets').innerHTML = opts.datasets.map((d, i) => `<label class="opt"><input type="radio" name="dataset" value="${esc(d.key)}" ${i === 0 ? 'checked' : ''}><span><b>${esc(d.label)}</b><span>${d.ready ? 'Ready' : 'Not downloaded'}</span></span></label>`).join('');
+  $('base_config').innerHTML = opts.configs.map(c => `<option ${c === opts.default_config ? 'selected' : ''}>${esc(c)}</option>`).join('');
+  for (const k of FIELDS) if (opts.defaults[k] != null) $(k).value = opts.defaults[k];
+  const mbpp = opts.datasets.find(d => d.key === 'mbpp');
+  $('mbpp-row').hidden = !mbpp || mbpp.ready;
+  const suggest = () => {
+    const m = $('custom').value.trim() || document.querySelector('input[name=model]:checked')?.value || 'run';
+    const d = new Date(), p = n => String(n).padStart(2, '0');
+    $('name').value = `${short(m).toLowerCase().replace(/[^a-z0-9.]+/g, '-').replace(/-instruct$/, '')}-${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
+  };
+  const perStep = () => {
+    const b = +$('batch_size').value, g = +$('group_size').value, t = +$('max_turns').value;
+    $('per-step').textContent = b && g ? `Each step: ${b} problems × ${g} attempts = ${b * g} episodes, up to ${t || 1} turn${t > 1 ? 's' : ''} each.` : '';
+  };
+  suggest(); perStep();
+  $('models').addEventListener('change', () => { $('custom').value = ''; suggest(); });
+  $('custom').addEventListener('input', suggest);
+  for (const k of ['batch_size', 'group_size', 'max_turns']) $(k).addEventListener('input', perStep);
+  $('busy2').textContent = opts.busy ? 'Another job is running; it must finish or be stopped first.' : '';
+  $('mbpp-dl').addEventListener('click', async () => {
+    $('mbpp-msg').textContent = 'Downloading…';
+    try { await api('/api/prepare-mbpp', {}); } catch (e) { $('mbpp-msg').textContent = e.message; return; }
+    const poll = setInterval(async () => {
+      const o = await api('/api/options');
+      if (o.datasets.find(d => d.key === 'mbpp')?.ready) { clearInterval(poll); showNew(); }
+    }, 2000);
+  });
+  $('form').addEventListener('submit', async e => {
+    e.preventDefault(); $('err').textContent = '';
+    const body = {name: $('name').value.trim(), model: $('custom').value.trim() || document.querySelector('input[name=model]:checked')?.value,
+      dataset: document.querySelector('input[name=dataset]:checked')?.value, base_config: $('base_config').value, overwrite: $('overwrite').checked};
+    for (const k of FIELDS) body[k] = $(k).value;
+    $('start').disabled = true;
+    try { const r = await api('/api/runs', body); await loadRuns(); location.hash = 'run-' + r.name; }
+    catch (err) { $('err').textContent = err.message; }
+    finally { $('start').disabled = false; }
+  });
+}
+
+// ---------------------------------------------------------------- run page
+let tab = 'overview';
+async function showRun(name) {
+  current = name; stopTimer();
+  for (const b of $('runs').querySelectorAll('.run')) b.setAttribute('aria-current', String(b.dataset.name === name));
+  $('view').innerHTML = `<p class="empty">Loading ${esc(name)}…</p>`;
+  let d;
+  try { d = await detail(name); } catch (e) { $('view').innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  if (current !== name) return;
+  $('view').innerHTML = `
+    <div class="row between">
+      <div><h2>${esc(d.name)}</h2><p class="muted" style="margin:6px 0 0"><span class="pill" id="r-status"></span> &nbsp;${esc(d.model)}</p></div>
+      <div class="row"><button class="btn" id="r-stop" hidden>Stop</button><button class="btn" id="r-eval" hidden></button></div>
+    </div>
+    <p class="err" id="r-msg" role="alert"></p>
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" data-tab="overview">Overview</button>
+      <button class="tab" role="tab" data-tab="episodes">Episodes</button>
+      <button class="tab" role="tab" data-tab="details">Checkpoints and config</button>
+    </div>
+    <div id="tab-overview"></div><div id="tab-episodes"></div><div id="tab-details"></div>`;
+  $('view').querySelector('.tabs').addEventListener('click', e => { const t = e.target.closest('.tab'); if (t) setTab(t.dataset.tab, d.name); });
+  $('r-stop').addEventListener('click', () => act(`/api/runs/${encodeURIComponent(name)}/stop`));
+  $('r-eval').addEventListener('click', async () => { if (await act(`/api/runs/${encodeURIComponent(name)}/eval`)) showRun(name); });
+  buildOverview(d);
+  setTab(tab, name);
+  update(d);
+  const tick = async () => {
+    if (current !== name) return;
+    let nd; try { nd = await detail(name); } catch { return; }
+    if (current !== name) return;
+    update(nd);
+    if (isActive(nd)) timer = setTimeout(tick, 2000); else loadRuns();
+  };
+  if (isActive(d)) timer = setTimeout(tick, 2000);
+}
+async function act(path) {
+  $('r-msg').textContent = '';
+  try { await api(path, {}); return true; } catch (e) { $('r-msg').textContent = e.message; return false; }
+}
+function setTab(t, name) {
+  tab = t;
+  for (const b of $('view').querySelectorAll('.tab')) b.setAttribute('aria-selected', String(b.dataset.tab === t));
+  for (const k of ['overview', 'episodes', 'details']) $('tab-' + k).hidden = k !== t;
+  if (t === 'episodes') showEpisodes(name);
+  if (t === 'details') buildDetails(cache.detail[name]);
+  if (t === 'overview') for (const id of ['c-eval', 'c-reward', 'c-solve', 'c-signal']) $(id)?._draw?.();
+}
+function buildOverview(d) {
+  $('tab-overview').innerHTML = `
+    <div class="card">
+      <div class="row between"><b id="r-step"></b><span class="muted" id="r-time"></span></div>
+      <div class="bar"><i id="r-bar" style="width:0"></i></div>
+      <div class="stats" style="margin-top:16px">
+        <div class="stat"><b id="s-eval">–</b><span id="s-eval-l"></span></div>
+        <div class="stat"><b id="s-reward">–</b><span>training reward, last 20 steps</span></div>
+        <div class="stat"><b id="s-first">–</b><span>solved first try, last 20 steps</span></div>
+        <div class="stat"><b id="s-signal">–</b><span>groups with learning signal, last 20</span></div>
+      </div>
+    </div>
+    <div class="card" id="r-full" hidden></div>
+    <div class="charts" style="margin-top:18px">
+      ${chartCard('c-eval', 'Held-out solve rate', 'Greedy decoding on the held-out subset during training.')}
+      ${chartCard('c-reward', 'Training reward', 'Mean test pass rate of each step’s episodes, with a smoothed line.')}
+      ${chartCard('c-solve', 'Training solve rate', 'Share of sampled episodes that passed every test (smoothed).')}
+      ${chartCard('c-signal', 'Groups with learning signal', 'Problems whose attempts got different rewards. Others teach nothing.')}
+    </div>
+    <div class="card" id="r-logcard" hidden><h3 id="r-logtitle">Log</h3><pre id="r-log"></pre></div>`;
+}
+function update(d) {
+  if (!$('r-status')) return;
+  const st = $('r-status'); st.textContent = d.status; st.className = 'pill ' + d.status;
+  const steps = d.steps || 1, el = trainTime(d);
+  $('r-step').textContent = `Step ${d.step} of ${d.steps ?? '?'}`;
+  $('r-bar').style.width = `${Math.min(100, 100 * d.step / steps)}%`;
+  const eta = d.status === 'running' && d.step ? el / d.step * (steps - d.step) : null;
+  $('r-time').textContent = d.status === 'running' ? `elapsed ${fmtDur(el)} · about ${fmtDur(eta)} left` : (el ? `trained for ${fmtDur(el)}` : '');
+  const ev = d.evals, e0 = ev[0], eN = ev[ev.length - 1], turns = d.config?.env?.max_turns ?? 'N';
+  const hasEval = d.config?.eval_dataset_path && d.config?.eval_every;
+  $('s-eval').innerHTML = eN ? `${pct(eN.within)}${ev.length > 1 ? ` <small class="${eN.within >= e0.within ? 'pos' : 'neg'}" style="font-size:15px">${eN.within >= e0.within ? '+' : ''}${((eN.within - e0.within) * 100).toFixed(1)}</small>` : ''}` : '–';
+  $('s-eval-l').textContent = eN ? (ev.length > 1 ? `held-out within ${turns} turns at step ${eN.step}, base ${pct(e0.within)}` : 'held-out, before training') : hasEval ? 'held-out (not measured yet)' : 'no held-out evaluation in this run';
+  $('s-reward').textContent = num(avg(d.train, 'reward_mean'));
+  $('s-first').textContent = pct(avg(d.train, 'first_try_solve_rate'));
+  $('s-signal').textContent = pct(avg(d.train, 'frac_groups_with_signal'));
+  const fe = fullEval(d);
+  $('r-full').hidden = !fe;
+  if (fe) {
+    const c = fe.comparison;
+    $('r-full').innerHTML = `<h3 style="margin-bottom:12px">Full held-out evaluation: ${fe.n} problems, checkpoint “${esc(fe.checkpoint)}” vs base model</h3><div class="stats">
+      <div class="stat"><b>${pct(c.solved.new)}</b><span>within ${turns} turns, base ${pct(c.solved.base)}</span></div>
+      <div class="stat"><b>${pct(c.first_try.new)}</b><span>first try, base ${pct(c.first_try.base)}</span></div>
+      <div class="stat"><b>+${c.solved.gained} / −${c.solved.lost}</b><span>problems gained / lost</span></div>
+      <div class="stat"><b>${c.solved.p_value < 1e-3 ? c.solved.p_value.toExponential(1) : c.solved.p_value.toFixed(3)}</b><span>exact McNemar p, this run only</span></div></div>`;
+  }
+  chart('c-eval', [
+    {label: `within ${turns} turns`, pts: ev.map(e => [e.step, e.within]), color: 'var(--pink)', width: 2.5, dots: true},
+    {label: 'first try', pts: ev.map(e => [e.step, e.first]), color: 'var(--soft)', width: 1.5, dash: true},
+  ], {pct: true, xmax: d.steps});
+  const rw = d.train.map(r => r.reward_mean), st2 = d.train.map(r => r.step);
+  chart('c-reward', [
+    {label: 'each step', pts: st2.map((s, i) => [s, rw[i]]), color: 'var(--soft)', width: 1, opacity: .45},
+    {label: 'smoothed', pts: st2.map((s, i) => [s, ema(rw, .9)[i]]), color: 'var(--pink)', width: 2.5},
+  ], {xmax: d.steps, zero: true});
+  chart('c-solve', [
+    {label: `within ${turns} turns`, pts: st2.map((s, i) => [s, ema(d.train.map(r => r.solve_rate), .9)[i]]), color: 'var(--pink)', width: 2.5},
+    {label: 'first try', pts: st2.map((s, i) => [s, ema(d.train.map(r => r.first_try_solve_rate), .9)[i]]), color: 'var(--soft)', width: 1.5, dash: true},
+  ], {pct: true, xmax: d.steps});
+  chart('c-signal', [
+    {label: 'smoothed', pts: st2.map((s, i) => [s, ema(d.train.map(r => r.frac_groups_with_signal), .9)[i]]), color: 'var(--pass)', width: 2.5},
+  ], {pct: true, xmax: d.steps, zero: true});
+  const job = d.jobs?.eval?.status === 'running' ? ['Evaluation log', d.jobs.eval] : d.jobs?.train ? ['Training log', d.jobs.train] : d.jobs?.eval ? ['Evaluation log', d.jobs.eval] : null;
+  $('r-logcard').hidden = !job;
+  if (job) {
+    $('r-logtitle').textContent = `${job[0]} (${job[1].status})`;
+    const pre = $('r-log'), stick = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
+    pre.textContent = job[1].log;
+    if (stick) pre.scrollTop = pre.scrollHeight;
+  }
+  const running = Object.values(d.jobs || {}).some(j => j.status === 'running');
+  $('r-stop').hidden = SNAP || !running;
+  $('r-eval').hidden = SNAP || running || d.status !== 'finished' || !d.config?.eval_dataset_path;
+  $('r-eval').textContent = fe ? 'Re-run full evaluation' : 'Evaluate against base model';
+}
+function flatten(o, p = '', out = {}) {
+  for (const [k, v] of Object.entries(o || {})) {
+    if (v && typeof v === 'object' && !Array.isArray(v)) flatten(v, p + k + '.', out); else out[p + k] = v;
+  }
+  return out;
+}
+const show = v => v == null ? '–' : typeof v === 'string' ? v : JSON.stringify(v);
+function buildDetails(d) {
+  const rows = d.checkpoints.map(c => {
+    const e = d.evals.find(x => x.step === c.step), fe = d.full_evals.find(x => x.checkpoint === c.name);
+    return `<tr><td><code>${esc(c.name)}</code></td><td class="n">${c.step ?? '–'}</td><td class="n">${pct(e?.first)}</td><td class="n">${pct(e?.within)}</td><td class="n">${fe ? pct(fe.within) + ` <span class="muted">(n=${fe.n})</span>` : '–'}</td></tr>`;
+  }).join('');
+  const cfg = Object.entries(flatten(d.config)).map(([k, v]) => `<tr><td><code>${esc(k)}</code></td><td>${esc(show(v))}</td></tr>`).join('');
+  $('tab-details').innerHTML = `
+    <div class="card"><h3>Checkpoints</h3>
+      <div class="scroll"><table><thead><tr><th>Checkpoint</th><th class="n">Step</th><th class="n">Held-out subset, first try</th><th class="n">Held-out subset, all turns</th><th class="n">Full eval</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="5" class="empty">No checkpoints saved.</td></tr>'}</tbody></table></div>
+      <p class="cap">Adapters are in <code>runs/${esc(d.name)}/&lt;checkpoint&gt;</code>. Evaluate one with <code>car eval --run runs/${esc(d.name)} --checkpoint &lt;name&gt; --baseline</code>.</p></div>
+    <div class="card"><h3>Configuration</h3><div class="scroll"><table><tbody>${cfg}</tbody></table></div></div>`;
+}
+
+// ---------------------------------------------------------------- episodes
+const KIND = {first: ['t-first', 'solved first try'], fixed: ['t-fixed', 'fixed on retry'], fail: ['t-fail', 'failed']};
+let epState = {filter: 'all', q: '', cur: null, shown: []};
+async function showEpisodes(name) {
+  const host = $('tab-episodes');
+  if (host.dataset.run === name) return;
+  host.dataset.run = name;
+  host.innerHTML = '<p class="empty">Loading episodes…</p>';
+  let eps;
+  try { eps = cache.episodes[name] ??= await api(`/api/runs/${encodeURIComponent(name)}/episodes`); }
+  catch (e) { host.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  eps.forEach((e, i) => {
+    const ok = t => t.total > 0 && t.passed === t.total;
+    e.i = i; e.kind = e.turns.length && ok(e.turns[0]) ? 'first' : e.turns.length && ok(e.turns[e.turns.length - 1]) ? 'fixed' : 'fail';
+  });
+  const counts = k => eps.filter(e => k === 'all' || e.kind === k).length;
+  host.innerHTML = `
+    <p class="cap" style="margin-top:14px">One randomly chosen episode is logged per training step: the problem, every attempt the agent wrote, the test results, and the feedback it was sent.</p>
+    <div class="row" style="margin-top:12px">
+      ${[['all', 'All'], ['first', 'Solved first try'], ['fixed', 'Fixed on retry'], ['fail', 'Failed']].map(([k, l]) => `<button class="btn small" data-f="${k}" aria-pressed="${k === epState.filter}">${l} (${counts(k)})</button>`).join('')}
+      <input class="inp" type="search" id="ep-q" placeholder="Search problems" aria-label="Search problems" style="min-height:36px">
+    </div>
+    <div class="vgrid"><div id="ep-list"></div><article class="card" id="ep-detail" style="margin-top:0"></article></div>`;
+  host.querySelector('.row').addEventListener('click', e => {
+    const b = e.target.closest('[data-f]'); if (!b) return;
+    epState.filter = b.dataset.f;
+    for (const x of host.querySelectorAll('[data-f]')) x.setAttribute('aria-pressed', String(x === b));
+    epList(eps);
+  });
+  $('ep-q').addEventListener('input', e => { epState.q = e.target.value; epList(eps); });
+  $('ep-list').addEventListener('click', e => { const b = e.target.closest('.ep'); if (b) epShow(eps, +b.dataset.i); });
+  epState.cur = ([...eps].reverse().find(e => e.kind === 'fixed') ?? eps[eps.length - 1])?.i ?? null;
+  epList(eps);
+  $('ep-list').querySelector('[aria-current=true]')?.scrollIntoView({block: 'nearest'});
+}
+function epList(eps) {
+  const q = epState.q.toLowerCase();
+  epState.shown = eps.filter(e => (epState.filter === 'all' || e.kind === epState.filter) && (!q || e.id.toLowerCase().includes(q) || e.prompt.toLowerCase().includes(q)));
+  $('ep-list').innerHTML = epState.shown.map(e => `<button class="ep" data-i="${e.i}" aria-current="${e.i === epState.cur}"><span>Step ${e.step}<span class="tag ${KIND[e.kind][0]}">${KIND[e.kind][1]}</span></span><small>${esc(e.prompt.split('\n')[0] || e.id)}</small><b>${num(e.reward, 2)}</b></button>`).join('') || '<p class="empty">No episodes match.</p>';
+  epShow(eps, epState.shown.some(e => e.i === epState.cur) ? epState.cur : epState.shown[0]?.i ?? null);
+}
+function epShow(eps, i) {
+  epState.cur = i;
+  for (const b of $('ep-list').querySelectorAll('.ep')) b.setAttribute('aria-current', String(+b.dataset.i === i));
+  const e = eps[i];
+  if (!e) { $('ep-detail').innerHTML = '<p class="empty">No episode selected.</p>'; return; }
+  const turns = e.turns.map((t, k) => {
+    const last = k === e.turns.length - 1, solved = t.total > 0 && t.passed === t.total;
+    const dots = Array.from({length: t.total}, (_, j) => `<i class="${j < t.passed ? 'ok' : ''}"></i>`).join('');
+    return `<div class="turn"><h3>Attempt ${k + 1}</h3><pre style="margin-top:8px"><code>${esc((t.code || '').replace(/\s+$/, ''))}</code></pre>
+      <div class="res"><span class="dots">${dots}</span>${t.total ? `${t.passed}/${t.total} tests passed` : 'code failed to run'}</div>
+      ${solved ? '' : `<details ${last ? '' : 'open'}><summary>${last ? 'Final test output' : 'Feedback sent back to the agent'}</summary><pre class="fb">${esc(t.feedback)}</pre></details>`}</div>`;
+  }).join('');
+  const adv = e.advantage == null ? '–' : (e.advantage > 0 ? '+' : '') + num(e.advantage, 2);
+  const why = e.advantage > 0 ? 'better than this problem’s other attempts, so it was reinforced' : e.advantage < 0 ? 'worse than the other attempts, so it was discouraged' : 'same reward as the other attempts, so no learning signal';
+  $('ep-detail').innerHTML = `<div class="row between"><h3>Step ${e.step} · ${esc(e.id)} <span class="tag ${KIND[e.kind][0]}">${KIND[e.kind][1]}</span></h3>
+      <div class="row"><button class="btn small" id="ep-prev" aria-label="Previous episode">←</button><button class="btn small" id="ep-next" aria-label="Next episode">→</button></div></div>
+    <div class="prompt">${esc(e.prompt || '(problem text not found)')}</div>${turns}
+    <p style="margin:20px 0 0;border-top:1px solid var(--line);padding-top:14px"><b style="font:300 34px var(--sans);letter-spacing:-.02em">${num(e.reward, 2)}</b> <span class="muted">episode reward · advantage ${adv}: ${why}</span></p>`;
+  $('ep-prev').onclick = () => epMove(eps, -1); $('ep-next').onclick = () => epMove(eps, 1);
+}
+function epMove(eps, d) {
+  const k = epState.shown.findIndex(e => e.i === epState.cur), n = epState.shown[k + d];
+  if (n) { epShow(eps, n.i); $('ep-list').querySelector(`[data-i="${n.i}"]`)?.scrollIntoView({block: 'nearest'}); }
+}
+document.addEventListener('keydown', e => {
+  if (e.target.matches('input,select,textarea') || tab !== 'episodes' || !current) return;
+  const eps = cache.episodes[current]; if (!eps) return;
+  if (e.key === 'ArrowRight') epMove(eps, 1);
+  if (e.key === 'ArrowLeft') epMove(eps, -1);
+});
+
+// ---------------------------------------------------------------- compare
+const cmp = {on: null, smooth: 0.9, raw: true, onlyDiff: true};
+async function showCompare() {
+  current = null; stopTimer();
+  for (const b of $('runs').querySelectorAll('.run')) b.setAttribute('aria-current', 'false');
+  if (!runs.length) { $('view').innerHTML = '<h2>Compare runs</h2><p class="empty">No runs yet.</p>'; return; }
+  $('view').innerHTML = '<p class="empty">Loading runs…</p>';
+  const ds = await Promise.all(runs.map(r => detail(r.name).catch(() => null)));
+  const all = ds.filter(Boolean);
+  all.forEach((d, i) => { d.color = PALETTE[i % PALETTE.length]; });
+  if (!cmp.on) { cmp.on = new Set(all.filter(d => d.evals.length > 1).map(d => d.name)); if (!cmp.on.size) all.slice(0, 3).forEach(d => cmp.on.add(d.name)); }
+  $('view').innerHTML = `
+    <h2>Compare runs</h2>
+    <p class="muted" style="margin:8px 0 0">Pick runs to overlay. Hover a chart to read exact values; the SVG button downloads it.</p>
+    <div class="card"><div class="chips" id="cmp-runs">${all.map(d => `<label class="chip"><input type="checkbox" value="${esc(d.name)}" ${cmp.on.has(d.name) ? 'checked' : ''}><span class="sw" style="background:${d.color};margin:0"></span>${esc(d.name)}</label>`).join('')}</div></div>
+    <div class="card"><h3>Summary</h3><div class="scroll"><table id="cmp-sum"></table></div>
+      <p class="cap">Held-out subset: the first <i>eval_size</i> held-out problems, tracked during training. Full eval: every held-out problem, from <code>car eval</code>. p is an exact McNemar test of the trained checkpoint against the base model on the same problems; it is about one run and says nothing about variation across seeds.</p></div>
+    <div class="row" style="margin-top:18px">
+      <label class="row muted">Smoothing <input type="range" id="cmp-smooth" min="0" max="0.99" step="0.01" value="${cmp.smooth}" style="accent-color:var(--pink)"> <span id="cmp-sv">${cmp.smooth.toFixed(2)}</span></label>
+      <label class="row muted"><input type="checkbox" id="cmp-raw" ${cmp.raw ? 'checked' : ''}> Show raw values</label>
+    </div>
+    <div class="charts" style="margin-top:12px">
+      ${chartCard('x-eval', 'Held-out solve rate (all turns)')}
+      ${chartCard('x-first', 'Held-out solve rate (first try)')}
+      ${chartCard('x-reward', 'Training reward')}
+      ${chartCard('x-signal', 'Groups with learning signal')}
+      ${chartCard('x-grad', 'Gradient norm')}
+      ${chartCard('x-time', 'Seconds per training step')}
+    </div>
+    <div class="card" id="cmp-basecard">${chartCard('x-base', 'Base model vs trained checkpoint (full held-out set)').replace('class="card"', 'style=""')}</div>
+    <div class="card"><h3>Checkpoints</h3><div class="scroll"><table id="cmp-ck"></table></div></div>
+    <div class="card"><div class="row between"><h3>Hyperparameters</h3><label class="row muted"><input type="checkbox" id="cmp-diff" ${cmp.onlyDiff ? 'checked' : ''}> Only settings that differ</label></div><div class="scroll" style="margin-top:8px"><table id="cmp-cfg"></table></div></div>`;
+  const render = () => renderCompare(all.filter(d => cmp.on.has(d.name)));
+  $('cmp-runs').addEventListener('change', e => { e.target.checked ? cmp.on.add(e.target.value) : cmp.on.delete(e.target.value); render(); });
+  $('cmp-smooth').addEventListener('input', e => { cmp.smooth = +e.target.value; $('cmp-sv').textContent = cmp.smooth.toFixed(2); render(); });
+  $('cmp-raw').addEventListener('change', e => { cmp.raw = e.target.checked; render(); });
+  $('cmp-diff').addEventListener('change', e => { cmp.onlyDiff = e.target.checked; render(); });
+  render();
+}
+function renderCompare(S) {
+  const a = cmp.smooth;
+  $('cmp-sum').innerHTML = `<thead><tr><th>Run</th><th>Model</th><th class="n">Steps</th><th class="n">Train time</th><th class="n">Held-out subset</th><th class="n">Change</th><th class="n">Full eval</th><th class="n">Gained / lost</th><th class="n">p</th></tr></thead><tbody>${S.map(d => {
+    const e0 = d.evals[0], eN = d.evals[d.evals.length - 1], fe = fullEval(d), c = fe?.comparison?.solved;
+    const delta = e0 && eN && eN !== e0 ? eN.within - e0.within : null;
+    return `<tr><td><span class="sw" style="background:${d.color}"></span>${esc(d.name)}</td><td>${esc(short(d.model))}</td><td class="n">${d.step}/${d.steps ?? '?'}</td><td class="n">${fmtDur(trainTime(d))}</td>
+      <td class="n">${e0 ? (eN !== e0 ? `${pct(e0.within)} → ${pct(eN.within)}` : pct(e0.within)) : '–'}</td>
+      <td class="n ${delta > 0 ? 'pos' : delta < 0 ? 'neg' : ''}">${delta == null ? '–' : (delta > 0 ? '+' : '') + (delta * 100).toFixed(1) + ' pt'}</td>
+      <td class="n">${c ? `${pct(c.base)} → ${pct(c.new)} <span class="muted">(n=${fe.n})</span>` : '–'}</td><td class="n">${c ? `+${c.gained} / −${c.lost}` : '–'}</td>
+      <td class="n">${c ? (c.p_value < 1e-3 ? c.p_value.toExponential(1) : c.p_value.toFixed(3)) : '–'}</td></tr>`;
+  }).join('') || '<tr><td colspan="9" class="empty">Select at least one run.</td></tr>'}</tbody>`;
+  const lines = (key, opts = {}) => S.flatMap(d => {
+    const xs = d.train.map(r => r.step), ys = d.train.map(r => r[key]), sm = ema(ys, a);
+    const out = [];
+    if (cmp.raw && opts.raw !== false) out.push({pts: xs.map((s, i) => [s, ys[i]]), color: d.color, width: 1, opacity: .25, nolegend: true, nohover: true});
+    out.push({label: d.name, pts: xs.map((s, i) => [s, sm[i]]), color: d.color, width: 2.2});
+    return out;
+  });
+  const xmax = Math.max(1, ...S.map(d => d.steps || d.step || 1));
+  chart('x-eval', S.map(d => ({label: d.name, pts: d.evals.map(e => [e.step, e.within]), color: d.color, width: 2.2, dots: true})), {pct: true, xmax});
+  chart('x-first', S.map(d => ({label: d.name, pts: d.evals.map(e => [e.step, e.first]), color: d.color, width: 2.2, dots: true})), {pct: true, xmax});
+  chart('x-reward', lines('reward_mean'), {xmax, zero: true});
+  chart('x-signal', lines('frac_groups_with_signal'), {pct: true, xmax, zero: true});
+  chart('x-grad', lines('grad_norm'), {xmax, zero: true});
+  chart('x-time', lines('time_step_s', {raw: false}), {xmax, zero: true, unit: 's'});
+  const withFull = S.filter(d => fullEval(d));
+  $('cmp-basecard').hidden = !withFull.length;
+  if (withFull.length) bars('x-base', [['first_try', 'first try'], ['solved', 'all turns']].map(([k, l]) => ({label: l, items: withFull.flatMap(d => {
+    const fe = fullEval(d), c = fe.comparison[k];
+    return [{label: `${d.name}: base model`, value: c.base, color: d.color, opacity: .35},
+            {label: `${d.name}: ${fe.checkpoint}`, value: c.new, color: d.color, note: `+${c.gained} / −${c.lost}, p = ${c.p_value.toPrecision(2)}`}];
+  })})));
+  const ck = S.flatMap(d => d.checkpoints.map(c => {
+    const e = d.evals.find(x => x.step === c.step), fe = d.full_evals.find(x => x.checkpoint === c.name);
+    return `<tr><td><span class="sw" style="background:${d.color}"></span>${esc(d.name)}</td><td><code>${esc(c.name)}</code></td><td class="n">${c.step ?? '–'}</td><td class="n">${pct(e?.first)}</td><td class="n">${pct(e?.within)}</td><td class="n">${fe ? pct(fe.within) : '–'}</td></tr>`;
+  })).join('');
+  $('cmp-ck').innerHTML = `<thead><tr><th>Run</th><th>Checkpoint</th><th class="n">Step</th><th class="n">Subset, first try</th><th class="n">Subset, all turns</th><th class="n">Full eval</th></tr></thead><tbody>${ck || '<tr><td colspan="6" class="empty">No checkpoints.</td></tr>'}</tbody>`;
+  const flat = S.map(d => flatten(d.config)), keys = [...new Set(flat.flatMap(Object.keys))].sort();
+  const rows = keys.map(k => {
+    const vals = flat.map(f => show(f[k])), differs = new Set(vals).size > 1;
+    if (cmp.onlyDiff && S.length > 1 && !differs) return '';
+    return `<tr class="${differs && S.length > 1 ? 'diff' : ''}"><td><code>${esc(k)}</code></td>${vals.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`;
+  }).join('');
+  $('cmp-cfg').innerHTML = `<thead><tr><th>Setting</th>${S.map(d => `<th><span class="sw" style="background:${d.color}"></span>${esc(d.name)}</th>`).join('')}</tr></thead><tbody>${rows || `<tr><td colspan="${S.length + 1}" class="empty">${S.length > 1 ? 'The selected runs use the same settings.' : 'Select runs to compare.'}</td></tr>`}</tbody>`;
+}
+
+// ---------------------------------------------------------------- routing
+function route() {
+  const h = decodeURIComponent(location.hash.slice(1));
+  if (h.startsWith('run-')) return showRun(h.slice(4));
+  if (h === 'compare') return showCompare();
+  if (h === 'new' && !SNAP) return showNew();
+  if (SNAP || runs.length) return runs.length > 1 ? showCompare() : runs[0] ? showRun(runs[0].name) : showNew();
+  return showNew();
+}
+window.addEventListener('hashchange', route);
+const scheme = matchMedia('(prefers-color-scheme: dark)');
+scheme.addEventListener('change', () => document.querySelectorAll('.box').forEach(b => b._draw?.()));
+loadRuns().then(route);
+if (!SNAP) setInterval(loadRuns, 4000);
+}
+</script>
+</body>
+</html>

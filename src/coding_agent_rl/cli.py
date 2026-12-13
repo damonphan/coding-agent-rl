@@ -1,4 +1,4 @@
-"""Command-line interface: ``car train | eval | dashboard | plot``."""
+"""Command-line interface: ``car train | eval | audit | dashboard | plot | ui``."""
 
 from __future__ import annotations
 
@@ -53,9 +53,9 @@ def cmd_train(args: argparse.Namespace) -> None:
     Trainer(cfg, ui=ui, overwrite=args.overwrite).train()
 
 
-def cmd_eval(args: argparse.Namespace) -> None:
+def _load_eval_setup(args: argparse.Namespace):
+    """Config, problems, policy, sandbox and reward for evaluating a run's checkpoint."""
     from .data import load_problems
-    from .evaluation import EvalResult, evaluate, paired_comparison
     from .policies import build_policy
     from .rewards import build_reward
     from .sandbox import SubprocessSandbox
@@ -86,6 +86,13 @@ def cmd_eval(args: argparse.Namespace) -> None:
     policy = build_policy(cfg.policy)
     sandbox = SubprocessSandbox(cfg.sandbox.timeout_s, cfg.sandbox.memory_mb)
     reward_fn = build_reward(cfg.reward)
+    return run, cfg, problems, policy, sandbox, reward_fn
+
+
+def cmd_eval(args: argparse.Namespace) -> None:
+    from .evaluation import EvalResult, evaluate, paired_comparison
+
+    run, cfg, problems, policy, sandbox, reward_fn = _load_eval_setup(args)
 
     def run_eval() -> EvalResult:
         return evaluate(
@@ -147,10 +154,57 @@ def _print_eval(name, metrics, comparison, max_turns, n) -> None:
         print(line)
 
 
-def cmd_dashboard(args: argparse.Namespace) -> None:
-    from .dashboard import build_dashboard
+def cmd_audit(args: argparse.Namespace) -> None:
+    from .audit import audit_trajectories, compare, report, to_dict
+    from .evaluation import eval_episodes
 
-    out = build_dashboard(args.runs, args.output)
+    if args.checkpoint == "none":
+        raise ConfigError("audit compares a trained checkpoint with the base model; pick one")
+    run, cfg, problems, policy, sandbox, reward_fn = _load_eval_setup(args)
+
+    def episodes():
+        return eval_episodes(
+            policy,
+            problems,
+            sandbox,
+            reward_fn,
+            mode=cfg.env.mode,
+            max_turns=cfg.env.max_turns,
+            temperature=cfg.policy.eval_temperature,
+            max_workers=cfg.sandbox.max_workers,
+        )
+
+    log.info("auditing %s on %d problems", args.checkpoint, len(problems))
+    trained = audit_trajectories(episodes())
+    log.info("auditing the base model on the same problems")
+    with policy.adapter_disabled():
+        base = audit_trajectories(episodes())
+    result = compare(base, trained)
+
+    name = args.checkpoint + (f"-n{args.limit}" if args.limit else "")
+    out = run / "audit" / f"{name}.json"
+    out.parent.mkdir(exist_ok=True)
+    out.write_text(
+        json.dumps(
+            {
+                "checkpoint": args.checkpoint,
+                "dataset": cfg.eval_dataset_path,
+                "n_problems": len(problems),
+                **result,
+                "solutions": {"trained": to_dict(trained), "base": to_dict(base)},
+            },
+            indent=1,
+        )
+    )
+    print(f"\nreward-hacking audit: {run.name}/{args.checkpoint} vs base model")
+    print(report(result))
+    print(f"wrote {out}")
+
+
+def cmd_dashboard(args: argparse.Namespace) -> None:
+    from .webapp.server import export_snapshot
+
+    out = export_snapshot(".", args.output)
     print(f"wrote {out}")
     if args.open:
         webbrowser.open(out.resolve().as_uri())
@@ -163,6 +217,12 @@ def cmd_plot(args: argparse.Namespace) -> None:
         raise ConfigError("plotting needs matplotlib: pip install -e '.[viz]'") from e
     for path in plot_runs(args.runs, args.output, tuple(args.formats), args.smoothing):
         print(f"wrote {path}")
+
+
+def cmd_ui(args: argparse.Namespace) -> None:
+    from .webapp import serve
+
+    serve(".", port=args.port, open_browser=not args.no_open)
 
 
 # ---------------------------------------------------------------- entry points
@@ -208,11 +268,18 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("-v", "--verbose", action="store_true")
     e.set_defaults(func=cmd_eval)
 
-    d = sub.add_parser("dashboard", help="build the HTML experiment dashboard")
-    d.add_argument("runs", nargs="?", default="runs", help="runs directory or a single run")
-    d.add_argument(
-        "-o", "--output", default=None, help="output file (default: <runs>/dashboard.html)"
+    a = sub.add_parser(
+        "audit", help="check a checkpoint for reward hacking (visible vs hidden tests)"
     )
+    a.add_argument("--run", required=True, help="run directory, e.g. runs/mac_qwen05b")
+    a.add_argument("--checkpoint", default="final", help="checkpoint dir name")
+    a.add_argument("--limit", type=int, default=0, help="only the first N problems (0 = all)")
+    a.add_argument("--dataset", default="", help="override the run's eval dataset")
+    a.add_argument("-v", "--verbose", action="store_true")
+    a.set_defaults(func=cmd_audit)
+
+    d = sub.add_parser("dashboard", help="export the site as one read-only HTML file (for sharing)")
+    d.add_argument("-o", "--output", default=None, help="output file (default: runs/site.html)")
     d.add_argument("--open", action="store_true", help="open it in the browser")
     d.set_defaults(func=cmd_dashboard)
 
@@ -222,6 +289,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--formats", nargs="+", default=["pdf", "png"])
     p.add_argument("--smoothing", type=float, default=0.9, help="EMA weight for reward curves")
     p.set_defaults(func=cmd_plot)
+
+    u = sub.add_parser("ui", help="local web app: start and watch training runs")
+    u.add_argument("--port", type=int, default=8765)
+    u.add_argument("--no-open", action="store_true", help="don't open the browser")
+    u.set_defaults(func=cmd_ui)
     return ap
 
 

@@ -154,6 +154,8 @@ class HFPolicy(Policy):
             logits = self.model(**kw).logits
 
         logits = logits[:, :-1].float()  # position t predicts token t+1
+        if self.cfg.logprob_temperature != 1.0:
+            logits = logits / self.cfg.logprob_temperature
         targets = ids[:, T - L :]
         lp = logits.gather(-1, targets.unsqueeze(-1)).squeeze(-1) - logits.logsumexp(-1)
         lens = torch.tensor(comp_lens, device=self.device).unsqueeze(1)

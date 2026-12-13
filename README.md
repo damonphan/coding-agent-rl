@@ -55,7 +55,7 @@ flowchart LR
     G -->|LoRA update| P
     T[Trainer] -.-> C & G
     T -.-> L[metrics.jsonl<br/>samples.jsonl]
-    L -.-> V[console, dashboard, figures]
+    L -.-> V[console, web app, figures]
 ```
 
 **Environment.** An episode is one problem. In `write` mode the model sees the problem
@@ -98,7 +98,7 @@ python3 -m venv .venv
 ```
 
 `train` installs PyTorch, transformers, peft and datasets. `viz` adds matplotlib for
-figure export. The core package (configuration, sandbox, environment, dashboard) depends
+figure export. The core package (configuration, sandbox, environment, web app) depends
 only on `rich`.
 
 ## Quick start
@@ -109,6 +109,31 @@ only on `rich`.
 .venv/bin/car train --config configs/smoke_hf.json       # 3 real GRPO steps with Qwen 0.5B (~1 min)
 ```
 
+## Web app
+
+```bash
+.venv/bin/car ui                                         # opens http://localhost:8765
+```
+
+One local site for the whole workflow:
+
+- **New training run.** Pick a model (Qwen2.5-Coder presets or any Hugging Face causal LM), a
+  problem set and the main hyperparameters, and start training.
+- **Run pages.** Live progress and ETA, held-out accuracy against the base model, reward and
+  learning-signal curves, the training log, and buttons to stop a run or evaluate it against
+  the base model. An Episodes tab shows sampled attempts step by step: the problem, each
+  attempt's code, test results and the feedback the agent received. A third tab lists
+  checkpoints and the full config.
+- **Compare runs.** Overlaid evaluation and training curves (smoothing adjustable, hover for
+  values, SVG export), base-vs-trained results, checkpoint scores and a hyperparameter diff.
+
+Runs are ordinary `car train` and `car eval` processes, so they keep going if the page is
+closed, and runs started from the command line show up too. The server listens on localhost
+only and runs one job at a time.
+
+`car dashboard -o runs/site.html` exports the same site as a single read-only HTML file, with
+the run data embedded, for sharing without a server.
+
 ## Training
 
 ```bash
@@ -116,12 +141,20 @@ only on `rich`.
 .venv/bin/car train --config configs/mac_qwen05b.json
 ```
 
+More training data: `scripts/prepare_apps.py` adds 1,376 introductory problems from APPS
+(MIT licence) in the same format, written to `data/apps_train.jsonl` and, combined with
+MBPP-train, `data/mbpp_apps_train.jsonl` (1,850 problems). A problem is kept only if one of
+its reference solutions passes the generated tests in the sandbox, and problems sharing a
+function name or an 8-word phrase with any MBPP test problem are dropped. Evaluation stays
+on MBPP-test, so results remain comparable.
+
 | Config | Purpose |
 |---|---|
 | `configs/debug.json` | Stub policy on three toy problems; checks the pipeline in seconds |
 | `configs/smoke_hf.json` | Real model, three steps on the toy problems |
 | `configs/mac_qwen05b.json` | The reported run: Qwen2.5-Coder-0.5B, MBPP, 200 steps |
 | `configs/mac_qwen05b_quick.json` | 60 steps, single attempt, for faster iteration |
+| `configs/mac_qwen05b_mix.json` | 400 steps on MBPP-train + APPS (run `prepare_apps.py` first) |
 
 Any setting can be overridden from the command line, and every config is validated before
 training starts:
@@ -141,7 +174,7 @@ Each run writes to `runs/<name>/`:
 | File | Contents |
 |---|---|
 | `config.json` | The resolved configuration |
-| `metrics.jsonl` | One row per step: reward, solve rates, advantage statistics, loss, gradient norm, timings, memory; plus evaluation rows. This is the source of truth; the console and dashboard only read it. |
+| `metrics.jsonl` | One row per step: reward, solve rates, advantage statistics, loss, gradient norm, timings, memory; plus evaluation rows. This is the source of truth; the console and web app only read it. |
 | `samples.jsonl` | One full trajectory per step (code, test results, feedback), for inspecting what the model writes |
 | `checkpoint-N/`, `final/` | LoRA adapters |
 
@@ -160,19 +193,13 @@ per-problem results and a paired comparison (problems gained and lost, exact McN
 p-value) to `runs/<name>/eval/<checkpoint>.json`. Use `--limit N` for a quick check on the
 first N problems.
 
-## Dashboard and figures
+## Figures
 
 ```bash
-.venv/bin/car dashboard runs --open                      # runs/dashboard.html
 .venv/bin/car plot runs/mac_qwen05b -o figures           # PDF and PNG figures
 ```
 
-The dashboard is a single static HTML file built from the run logs, with no server or
-tracking service. It shows a summary of runs, interactive evaluation and training curves
-(raw and smoothed), the baseline comparison, checkpoint scores, a hyperparameter diff
-across runs, and an episode browser for reading individual attempts and the feedback the
-agent received. Charts load plotly.js from a CDN and export SVGs. `car plot` writes
-matplotlib figures sized for a paper column.
+`car plot` writes matplotlib figures sized for a paper column.
 
 ## Reproducing the reported run
 
@@ -203,9 +230,10 @@ src/coding_agent_rl/
   evaluation.py      held-out evaluation, paired comparison
   trainer.py         training loop
   tracking/          JSONL logging and the live console
-  dashboard/         static HTML experiment dashboard
+  runs.py            reads run directories (shared by the web app and plots)
   plotting.py        publication figures
-  cli.py             `car train | eval | dashboard | plot`
+  webapp/            local web app: launch, monitor, browse episodes, compare
+  cli.py             `car train | eval | dashboard | plot | ui`
 configs/             experiment configs
 scripts/             dataset preparation
 tests/unit, tests/integration
@@ -221,7 +249,7 @@ tests/unit, tests/integration
 
 The repository includes VS Code settings that hide caches, virtual environments and large
 generated files, format with Ruff on save, run type checking with Pylance, and provide
-launch configurations and tasks for training, evaluation, tests and the dashboard.
+launch configurations and tasks for training, evaluation, tests and the web app.
 
 ## Known limitations
 

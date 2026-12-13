@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from .dashboard.build import discover_runs, load_run
+from .runs import discover_runs, load_run
 
 COLORS = ["#1f5fbf", "#d1495b", "#2a9d8f", "#e09f3e", "#6c4ab6", "#5c6670"]
 WIDTH_IN = 3.4  # single column of a two-column paper
@@ -72,7 +72,7 @@ def plot_runs(
 
     _style()
     paths = [p for rp in run_paths for p in discover_runs(rp)]
-    runs = [load_run(p, Path(".")) for p in paths]
+    runs = [load_run(p) for p in paths]
     if not runs:
         raise FileNotFoundError("no runs found")
     out = Path(out_dir)
@@ -93,9 +93,9 @@ def plot_runs(
         c = COLORS[i % len(COLORS)]
         turns = r["config"].get("env", {}).get("max_turns", "N")
         label = f"{r['name']}: " if multi else ""
-        x, y = _xy(r["evals"], "eval/solved_within_turns")
+        x, y = _xy(r["evals"], "within")
         ax.plot(x, y, color=c, marker="o", ms=3, label=f"{label}within {turns} turns")
-        x, y = _xy(r["evals"], "eval/pass@1_first_try")
+        x, y = _xy(r["evals"], "first")
         ax.plot(x, y, color=c, marker="o", ms=2.5, ls="--", lw=1, label=f"{label}first try")
     ax.set_xlabel("training step")
     ax.set_ylabel("held-out solve rate")

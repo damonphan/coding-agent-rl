@@ -1,4 +1,4 @@
-"""End-to-end checks of the training, dashboard and plotting entry points."""
+"""End-to-end checks of the training, snapshot export and plotting entry points."""
 
 import json
 
@@ -6,8 +6,8 @@ import pytest
 
 from coding_agent_rl.cli import main
 from coding_agent_rl.config import TrainConfig
-from coding_agent_rl.dashboard import build_dashboard
 from coding_agent_rl.trainer import RunExistsError, Trainer
+from coding_agent_rl.webapp.server import export_snapshot
 
 
 def test_trainer_smoke(tmp_path):
@@ -64,13 +64,16 @@ def test_cli_rejects_bad_config(tmp_path, capsys):
     assert "group_size" in capsys.readouterr().err
 
 
-def test_dashboard_builds(tmp_path):
-    Trainer(TrainConfig(steps=2, output_dir=str(tmp_path / "a"))).train()
-    Trainer(TrainConfig(steps=1, output_dir=str(tmp_path / "b"), seed=1)).train()
-    html = build_dashboard(tmp_path).read_text()
-    assert "__DATA__" not in html
-    data = json.loads(html.split('type="application/json">')[1].split("</script>")[0])
-    assert [r["name"] for r in data["runs"]] == ["a", "b"]
+def test_snapshot_export(tmp_path):
+    runs = tmp_path / "runs"
+    Trainer(TrainConfig(steps=2, output_dir=str(runs / "a"))).train()
+    Trainer(TrainConfig(steps=1, output_dir=str(runs / "b"), seed=1)).train()
+    html = export_snapshot(tmp_path, tmp_path / "site.html").read_text()
+    blob = html.split('<script id="snapshot" type="application/json">')[1].split("</script>")[0]
+    data = json.loads(blob)
+    assert sorted(r["name"] for r in data["runs"]) == ["a", "b"]
+    assert set(data["details"]) == {"a", "b"}
+    assert len(data["details"]["a"]["train"]) == 2
 
 
 def test_plot_exports(tmp_path):
