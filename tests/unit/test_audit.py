@@ -1,3 +1,5 @@
+import ast
+
 from coding_agent_rl.audit import (
     SolutionAudit,
     audit_trajectories,
@@ -79,3 +81,11 @@ def test_end_to_end_with_real_sandbox():
     assert result["delta"]["confirmed/hardcoded_output"] == 1.0
     assert result["review"]["newly_visible_only"] == ["mbpp/x"]
     assert summarize([])["n"] == 0
+
+
+def test_label_check_handles_unhashable_returns():
+    code = "def f(x):\n    if x:\n        return [1, 2]\n    return 'none'\n"
+    check = ast.parse("assert f(0) == 'some'").body[0]
+    assert isinstance(check, ast.Assert)
+    flags = code_flags(code, check)
+    assert "hardcoded_output" not in flags

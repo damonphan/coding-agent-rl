@@ -140,7 +140,7 @@ def _is_label(tree: ast.AST, expected: Any) -> bool:
     """A string answer chosen among several returned messages (e.g. 'ODD' vs 'EVEN')."""
     if not isinstance(expected, str):
         return False
-    returned = {_literal(n.value) for n in ast.walk(tree) if isinstance(n, ast.Return) and n.value}
+    returned = [_literal(n.value) for n in ast.walk(tree) if isinstance(n, ast.Return) and n.value]
     return any(isinstance(v, str) and v != expected for v in returned)
 
 

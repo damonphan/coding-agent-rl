@@ -19,6 +19,10 @@ RUNS=(
   "abl-logprob-temp|policy.logprob_temperature=0.8"
   "abl-drgrpo|algo.adv_norm=none algo.loss_agg=token_sum algo.loss_norm_tokens=384"
   "abl-turn-penalty|reward.kind=composite"
+  # Follow-ups: does a KL penalty stop the two collapses, and is Dr. GRPO's result seed noise?
+  "abl-ppo2-kl|algo.ppo_epochs=2 algo.kl_coef=0.04"
+  "abl-turn-penalty-kl|reward.kind=composite algo.kl_coef=0.04"
+  "abl-drgrpo-seed1|seed=1 algo.adv_norm=none algo.loss_agg=token_sum algo.loss_norm_tokens=384"
 )
 
 for entry in "${RUNS[@]}"; do

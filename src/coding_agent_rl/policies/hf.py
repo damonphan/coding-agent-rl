@@ -69,7 +69,10 @@ class HFPolicy(Policy):
 
     # ---------- helpers ----------
     def _render(self, messages: list[Message]) -> str:
-        return self.tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        # enable_thinking=False turns off Qwen3's reasoning block; templates without it ignore it.
+        return self.tok.apply_chat_template(
+            messages, tokenize=False, add_generation_prompt=True, enable_thinking=False
+        )
 
     def _encode(self, text: str) -> list[int]:
         return self.tok(text, add_special_tokens=False).input_ids

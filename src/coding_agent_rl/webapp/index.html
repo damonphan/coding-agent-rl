@@ -12,7 +12,7 @@
 --bg:light-dark(#f6f6f4,#151515);--ink:light-dark(#141414,#ececec);--soft:light-dark(#5f5f5f,#a3a3a3);
 --panel:light-dark(#ffffff,#1b1b1b);--line:light-dark(#dcdcd8,#303030);--field:light-dark(#f1f1ee,#111111);
 --hover:light-dark(#ececea,#222222);--sel:light-dark(#e6e6e2,#262626);
---pink:var(--ink);--pass:light-dark(#1f7a4d,#8fd3a8);--warn:light-dark(#a85a12,#e3a86a);--fb:light-dark(#fbeee6,#261c1c);
+--pink:var(--ink);--pass:light-dark(#1f7a4d,#8fd3a8);--warn:light-dark(#a85a12,#e3a86a);--fb:light-dark(#fbeee6,#261c1c);--bad:light-dark(#b42318,#f08a80);
 --sans:"Inter Tight",Inter,ui-sans-serif,system-ui,sans-serif;--mono:"Space Mono",ui-monospace,Menlo,monospace}
 :root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -39,6 +39,7 @@ button,input,select{font:inherit;font-size:16px;color:inherit}
 .btn{min-height:44px;padding:0 18px;border-radius:0;border:1px solid var(--line);background:var(--panel);cursor:pointer;font-size:12.5px}
 .btn:hover:not(:disabled){border-color:var(--ink);background:var(--hover)}
 .btn.primary:hover:not(:disabled){background:var(--ink);opacity:.85}
+.btn.danger{color:var(--bad)}.btn.danger:hover:not(:disabled){border-color:var(--bad);background:var(--hover)}
 .btn.primary{background:var(--ink);border-color:var(--ink);color:var(--bg)}
 .btn.small{min-height:32px;padding:0 12px;font-size:11px}
 .btn[aria-pressed=true]{background:var(--ink);color:var(--bg)}
@@ -446,7 +447,7 @@ async function showRun(name) {
   $('view').innerHTML = `
     <div class="row between">
       <div><h2>${esc(d.name)}</h2><p class="muted" style="margin:6px 0 0"><span class="pill" id="r-status"></span> &nbsp;${esc(d.model)}</p></div>
-      <div class="row"><button class="btn" id="r-stop" hidden>Stop</button><button class="btn" id="r-eval" hidden></button></div>
+      <div class="row"><button class="btn" id="r-stop" hidden>Stop</button><button class="btn" id="r-eval" hidden></button><button class="btn danger" id="r-del" hidden>Delete</button></div>
     </div>
     <p class="err" id="r-msg" role="alert"></p>
     <div class="tabs" role="tablist">
@@ -458,6 +459,13 @@ async function showRun(name) {
   $('view').querySelector('.tabs').addEventListener('click', e => { const t = e.target.closest('.tab'); if (t) setTab(t.dataset.tab, d.name); });
   $('r-stop').addEventListener('click', () => act(`/api/runs/${encodeURIComponent(name)}/stop`));
   $('r-eval').addEventListener('click', async () => { if (await act(`/api/runs/${encodeURIComponent(name)}/eval`)) showRun(name); });
+  $('r-del').addEventListener('click', async () => {
+    if (!confirm(`Delete the run "${name}"?\n\nThis permanently removes its checkpoints, metrics, episodes and evaluations. It cannot be undone.`)) return;
+    $('r-msg').textContent = '';
+    try { await api(`/api/runs/${encodeURIComponent(name)}/delete`, {confirm: name}); }
+    catch (e) { $('r-msg').textContent = e.message; return; }
+    current = null; stopTimer(); await loadRuns(); if (location.hash) location.hash = ''; else route();
+  });
   buildOverview(d);
   setTab(tab, name);
   update(d);
@@ -555,6 +563,7 @@ function update(d) {
   const running = Object.values(d.jobs || {}).some(j => j.status === 'running');
   $('r-stop').hidden = SNAP || !running;
   $('r-eval').hidden = SNAP || running || d.status !== 'finished' || !d.config?.eval_dataset_path;
+  $('r-del').hidden = SNAP || running || d.status === 'running';
   $('r-eval').textContent = fe ? 'Re-run full evaluation' : 'Evaluate against base model';
 }
 function flatten(o, p = '', out = {}) {

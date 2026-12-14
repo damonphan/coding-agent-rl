@@ -59,6 +59,25 @@ def test_start_and_finish_run(server):
     )
     assert status == 409  # no silent overwrite
 
+    # Deleting needs the name repeated, and removes the folder and the run's logs.
+    assert call(url + "/api/runs/web1/delete", {})[0] == 400
+    assert call(url + "/api/runs/nope/delete", {"confirm": "nope"})[0] == 404
+    assert call(url + "/api/runs/..%2Fetc/delete", {"confirm": "../etc"})[0] == 400
+    assert call(url + "/api/runs/web1/delete", {"confirm": "web1"}) == (200, {"ok": True})
+    assert not (root / "runs/web1").exists()
+    assert not list((root / "runs/.ui").glob("web1.*"))
+    assert call(url + "/api/runs")[1] == []
+
+
+def test_refuses_to_delete_a_running_run(server):
+    url, root = server
+    run = root / "runs/live"
+    run.mkdir(parents=True)
+    (run / "metrics.jsonl").write_text('{"step": 1, "reward_mean": 0.5}\n')  # fresh: running
+    status, body = call(url + "/api/runs/live/delete", {"confirm": "live"})
+    assert status == 409 and "running" in body["error"]
+    assert run.exists()
+
 
 def test_rejects_bad_input(server):
     url, _ = server

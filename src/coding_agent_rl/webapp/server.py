@@ -12,6 +12,7 @@ import contextlib
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -32,13 +33,36 @@ from ..tracking.logger import json_safe
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 MODELS = [
+    # Code models
     {"id": "Qwen/Qwen2.5-Coder-0.5B-Instruct", "note": "Tested on a 24 GB Mac (about 9 GB peak)."},
     {
         "id": "Qwen/Qwen2.5-Coder-1.5B-Instruct",
-        "note": "Untested here; likely needs smaller batches on a Mac.",
+        "note": "About 3x slower per step than 0.5B on a Mac.",
     },
-    {"id": "Qwen/Qwen2.5-Coder-3B-Instruct", "note": "Untested here; expect to need a CUDA GPU."},
+    {"id": "Qwen/Qwen2.5-Coder-3B-Instruct", "note": "Untested here; tight on a 24 GB Mac."},
     {"id": "Qwen/Qwen2.5-Coder-7B-Instruct", "note": "Untested here; needs a large CUDA GPU."},
+    {
+        "id": "deepseek-ai/deepseek-coder-1.3b-instruct",
+        "note": "Older code model; a second family to compare.",
+    },
+    # General models
+    {"id": "Qwen/Qwen2.5-0.5B-Instruct", "note": "Same size as Coder-0.5B without code training."},
+    {"id": "Qwen/Qwen3-0.6B", "note": "Newer Qwen; thinking mode is turned off."},
+    {"id": "Qwen/Qwen3-1.7B", "note": "Newer Qwen; thinking mode is turned off."},
+    {"id": "Qwen/Qwen3-4B", "note": "Untested here; tight on a 24 GB Mac."},
+    {
+        "id": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+        "note": "Small open model, weak at code to start.",
+    },
+    {"id": "microsoft/Phi-4-mini-instruct", "note": "3.8B; untested here, tight on a 24 GB Mac."},
+    {
+        "id": "meta-llama/Llama-3.2-1B-Instruct",
+        "note": "Gated: accept its license on Hugging Face and run `hf auth login` first.",
+    },
+    {
+        "id": "google/gemma-3-1b-it",
+        "note": "Gated: accept its license on Hugging Face and run `hf auth login` first.",
+    },
 ]
 
 DATASETS = {
@@ -229,6 +253,27 @@ class App:
             raise AppError(HTTPStatus.CONFLICT, "the run has no final checkpoint yet")
         self._launch("eval", name, ["eval", "--run", str(run), "--baseline"])
 
+    def delete(self, name: str, confirm: str) -> None:
+        """Remove a run folder for good. The caller must repeat the run's name."""
+        run = self._run_dir(name)
+        if confirm != name:
+            raise AppError(HTTPStatus.BAD_REQUEST, "confirm must repeat the run name")
+        if run.is_symlink() or not run.is_dir() or run.resolve().parent != self.runs_dir:
+            raise AppError(HTTPStatus.NOT_FOUND, f"no run named '{name}'")
+        with self.lock:
+            if (
+                any(j.run == name and j.status == "running" for j in self.jobs.values())
+                or self._summary(name)["status"] == "running"
+            ):
+                raise AppError(
+                    HTTPStatus.CONFLICT, f"'{name}' is still running; stop it before deleting"
+                )
+            shutil.rmtree(run)
+            for key in [k for k, j in self.jobs.items() if j.run == name]:
+                del self.jobs[key]
+            for suffix in ("config.json", "train.log", "eval.log"):
+                (self.logs_dir / f"{name}.{suffix}").unlink(missing_ok=True)
+
     def prepare_mbpp(self) -> None:
         script = self.root / "scripts" / "prepare_mbpp.py"
         self._launch("prepare", "mbpp", [], script=script)
@@ -412,6 +457,9 @@ def make_handler(app: App, allowed_hosts: set[str]) -> type[BaseHTTPRequestHandl
                 elif path == "/api/prepare-mbpp":
                     app.prepare_mbpp()
                     self._json(HTTPStatus.ACCEPTED, {"ok": True})
+                elif m := re.fullmatch(r"/api/runs/([^/]+)/delete", path):
+                    app.delete(unquote(m.group(1)), str(payload.get("confirm", "")))
+                    self._json(HTTPStatus.OK, {"ok": True})
                 elif m := re.fullmatch(r"/api/runs/([^/]+)/(stop|eval)", path):
                     name, action = unquote(m.group(1)), m.group(2)
                     app.stop(name) if action == "stop" else app.evaluate(name)
